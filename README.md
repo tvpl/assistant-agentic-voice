@@ -14,6 +14,10 @@ transcrição é **local e grátis** (`faster-whisper`), e o raciocínio usa **u
 > plataforma de reunião, sem bot/integração paga. Por isso, a **captura ao vivo roda na sua
 > máquina local** (a que está na reunião). O backend/painel pode rodar local ou num servidor.
 
+> 🤖 **Vai mexer no código (humano ou IA)?** Leia o **[`AGENTE.md`](AGENTE.md)** — mapa do
+> repositório, onde cada coisa vive, convenções e receitas para adicionar comandos, eventos,
+> ferramentas e painéis sem quebrar nada.
+
 ## Arquitetura
 
 ```
@@ -33,6 +37,43 @@ transcrição é **local e grátis** (`faster-whisper`), e o raciocínio usa **u
 | Memória | SQLite (+ vetorial na Fase 2) |
 | Voz (saída) | Piper TTS (Fase 3) |
 | Painel | React + TypeScript + Vite + Tailwind |
+
+## Estrutura do projeto
+
+```
+backend/
+  app/
+    main.py          # FastAPI: REST + WebSocket, dispatch de comandos, auth/rate-limit
+    config.py        # Settings (.env) + persona (YAML)
+    modes.py         # enums Mode e AIState
+    logging_config.py
+    ratelimit.py     # token bucket por conexão
+    agent/
+      engine.py      # MeetingEngine: estado da reunião + orquestração
+      tools.py       # ferramentas de análise (resumo, riscos, action items…)
+      prompts.py     # system prompt a partir da persona
+      schemas.py     # validação pydantic das saídas das tools
+    llm/             # base.py (contrato + resiliência + métricas) + providers
+    memory/          # store.py (SQLite + vetorial) + ingest.py (chunking)
+    stt/whisper_stt.py
+    tts/piper_tts.py
+    audio/           # capture.py (loopback+mic) + vad.py
+    integrations/    # notion_export.py
+  personas/default.yaml
+  tests/             # pytest (test_*.py, um por leva/área)
+frontend/
+  src/
+    App.tsx          # shell: abas, banners, layout
+    store.ts         # Zustand: estado + applyEvent (reducer dos eventos do WS)
+    ws.ts            # cliente WebSocket (reconexão/heartbeat/fila)
+    api.ts           # authFetch / withKey
+    types.ts         # contratos (ServerEvent etc.)
+    components/      # UI (Controls, Panels, Transcript, Chat, Dashboard…)
+.github/workflows/ci.yml
+docker-compose.yml
+```
+
+Detalhe completo (funções-chave, fluxo de dados, receitas de mudança) no **[`AGENTE.md`](AGENTE.md)**.
 
 ## Pré-requisitos
 
@@ -174,10 +215,19 @@ O sistema foi endurecido para uso real:
 - **Fase 4:** análise de sentimento, score de qualidade, coaching/participação e **dashboard
   executivo** (histórico entre reuniões: decisões, temas recorrentes, tendências). ✅
 
-## Testes
+## Testes e qualidade
 
 ```bash
-cd backend && source .venv/bin/activate && pytest      # testes do backend
-cd frontend && npm test                                # testes do store (vitest)
-cd frontend && npm run build                           # checagem de tipos + build
+# Backend
+cd backend && source .venv/bin/activate
+ruff check .                                            # lint
+pytest                                                  # testes
+
+# Frontend
+cd frontend
+npm run lint                                            # eslint
+npm test                                                # vitest (store + componentes)
+npm run build                                           # checagem de tipos (tsc) + build
 ```
+
+O mesmo conjunto roda no CI (`.github/workflows/ci.yml`) a cada push/PR.
