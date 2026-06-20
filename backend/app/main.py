@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
 from .agent.engine import MeetingEngine
 from .config import get_persona, get_settings
@@ -74,7 +75,17 @@ async def lifespan(app: FastAPI):
     app.state.engine = MeetingEngine(
         persona, settings, emit=manager.broadcast, memory=app.state.memory
     )
-    app.state.engine.meeting_id = app.state.memory.start_meeting()
+    # Retoma a reunião mais recente (se recente e com transcrição) — sobrevive a
+    # restart. Caso contrário, inicia uma nova.
+    RESUME_WINDOW_S = 12 * 3600
+    last = app.state.memory.latest_meeting()
+    segs = app.state.memory.segments_for_meeting(last["id"]) if last else []
+    if last and segs and (time.time() - last["started_at"]) < RESUME_WINDOW_S:
+        app.state.engine.meeting_id = last["id"]
+        app.state.engine.load_transcript(segs)
+        logger.info("Retomando reunião #%s (%d segmentos)", last["id"], len(segs))
+    else:
+        app.state.engine.meeting_id = app.state.memory.start_meeting()
     app.state.capture = None  # AudioCapture, criado sob demanda
 
     # Ingestão da base de conhecimento configurada na persona.
@@ -207,6 +218,51 @@ async def export_meeting(meeting_id: int, format: str = "md") -> Response:
     )
 
 
+@app.post("/api/meeting/{meeting_id}/export/notion")
+async def export_meeting_notion(meeting_id: int) -> Response:
+    """Publica a ata da reunião como página no Notion (integração opcional)."""
+    settings = app.state.settings
+    if not settings.notion_api_key or not settings.notion_parent_page_id:
+        return JSONResponse(
+            {
+                "ok": False,
+                "message": "Notion não configurado. Defina NOTION_API_KEY e "
+                "NOTION_PARENT_PAGE_ID no .env (extra: pip install -e \".[integrations]\").",
+            },
+            status_code=400,
+        )
+    mem: MemoryStore = app.state.memory
+    engine: MeetingEngine = app.state.engine
+    meeting = mem.get_meeting(meeting_id)
+    if not meeting:
+        return JSONResponse({"ok": False, "message": "Reunião não encontrada."}, status_code=404)
+
+    finals = mem.notes_for_meeting(meeting_id, ["final"], limit=1)
+    final = finals[0]["payload"] if finals else None
+    transcript = engine._transcript_text() if meeting_id == engine.meeting_id else ""
+    md = _render_ata_markdown(meeting, final, transcript)
+    title = meeting.get("title") or f"Ata — Reunião #{meeting_id}"
+
+    try:
+        from .integrations.notion_export import publish_ata
+
+        url = await asyncio.get_running_loop().run_in_executor(
+            None,
+            publish_ata,
+            title,
+            md,
+            settings.notion_api_key,
+            settings.notion_parent_page_id,
+        )
+    except Exception as exc:
+        logger.exception("Falha ao publicar a ata no Notion")
+        return JSONResponse(
+            {"ok": False, "message": f"Falha ao publicar no Notion: {exc}"},
+            status_code=502,
+        )
+    return JSONResponse({"ok": True, "url": url})
+
+
 @app.get("/api/dashboard")
 async def dashboard() -> dict[str, Any]:
     """Visão executiva agregando o histórico de reuniões da memória."""
@@ -294,7 +350,9 @@ async def handle_command(engine: MeetingEngine, msg: dict[str, Any]) -> None:
     elif cmd == "stop_capture":
         await stop_capture()
     elif cmd == "save_note":
-        app.state.memory.save_note(None, msg.get("kind", "insight"), msg.get("payload", {}))
+        app.state.memory.save_note(
+            engine.meeting_id, msg.get("kind", "insight"), msg.get("payload", {})
+        )
         await manager.broadcast({"type": "saved", "kind": msg.get("kind", "insight")})
 
 
@@ -333,9 +391,19 @@ async def stop_capture() -> None:
 async def websocket_endpoint(ws: WebSocket) -> None:
     await manager.connect(ws)
     engine: MeetingEngine = app.state.engine
-    # Estado inicial para o painel recém-conectado.
+    # Estado inicial para o painel recém-conectado (inclui a transcrição já
+    # acumulada, para que reconexões e novos painéis fiquem sincronizados).
     await ws.send_json({"type": "mode", "mode": engine.mode.value})
     await ws.send_json({"type": "state", "state": engine.state.value})
+    await ws.send_json(
+        {
+            "type": "transcript_history",
+            "segments": [
+                {"speaker": s.speaker, "text": s.text, "ts": s.ts}
+                for s in engine.transcript[-300:]
+            ],
+        }
+    )
     try:
         while True:
             msg = await ws.receive_json()

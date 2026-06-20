@@ -10,6 +10,7 @@ import {
   Mic,
   Smile,
   Square,
+  Upload,
 } from "lucide-react";
 import { useStore } from "../store";
 import { Button } from "./ui";
@@ -23,7 +24,27 @@ export function Controls({ send }: { send: (m: Record<string, unknown>) => void 
   const pendingKind = useStore((s) => s.pendingKind);
   const meetingId = useStore((s) => s.meetingId);
   const markPending = useStore((s) => s.markPending);
+  const setToast = useStore((s) => s.setToast);
+  const setError = useStore((s) => s.setError);
   const [audience, setAudience] = useState(AUDIENCES[0]);
+  const [sendingNotion, setSendingNotion] = useState(false);
+
+  const sendToNotion = async () => {
+    if (meetingId == null) return;
+    setSendingNotion(true);
+    try {
+      const r = await fetch(`/api/meeting/${meetingId}/export/notion`, {
+        method: "POST",
+      });
+      const d = await r.json();
+      if (d.ok) setToast("Ata enviada ao Notion!");
+      else setError(d.message ?? "Falha ao enviar ao Notion.");
+    } catch {
+      setError("Falha ao enviar ao Notion.");
+    } finally {
+      setSendingNotion(false);
+    }
+  };
 
   const toggleCapture = () => {
     send({ command: capturing ? "stop_capture" : "start_capture" });
@@ -132,6 +153,16 @@ export function Controls({ send }: { send: (m: Record<string, unknown>) => void 
       >
         <Download size={15} /> Exportar ata
       </a>
+
+      <Button
+        icon={<Upload size={15} />}
+        loading={sendingNotion}
+        disabled={meetingId == null}
+        onClick={sendToNotion}
+        title="Publicar a ata como página no Notion (requer configuração)"
+      >
+        Enviar ao Notion
+      </Button>
     </div>
   );
 }

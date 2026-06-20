@@ -31,6 +31,13 @@ CREATE TABLE IF NOT EXISTS documents (
     text TEXT NOT NULL,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS segments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    meeting_id INTEGER,
+    speaker TEXT NOT NULL,
+    text TEXT NOT NULL,
+    ts REAL NOT NULL
+);
 """
 
 
@@ -98,6 +105,25 @@ class MemoryStore:
             {"kind": k, "payload": json.loads(p), "created_at": c} for k, p, c in rows
         ]
 
+    # --- transcrição persistida (sobrevive a restart) --------------------
+    def add_segment(self, meeting_id: int | None, speaker: str, text: str, ts: float) -> None:
+        self._conn.execute(
+            "INSERT INTO segments (meeting_id, speaker, text, ts) VALUES (?, ?, ?, ?)",
+            (meeting_id, speaker, text, ts),
+        )
+        self._conn.commit()
+
+    def segments_for_meeting(self, meeting_id: int) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT speaker, text, ts FROM segments WHERE meeting_id=? ORDER BY ts ASC",
+            (meeting_id,),
+        ).fetchall()
+        return [{"speaker": s, "text": t, "ts": ts} for s, t, ts in rows]
+
+    def latest_meeting(self) -> dict[str, Any] | None:
+        rows = self.list_meetings(limit=1)
+        return rows[0] if rows else None
+
     def get_meeting(self, meeting_id: int) -> dict[str, Any] | None:
         row = self._conn.execute(
             "SELECT id, started_at, title FROM meetings WHERE id=?",
@@ -145,18 +171,29 @@ class MemoryStore:
         return added
 
     def search(self, query: str, k: int = 4) -> list[str]:
-        """Recupera os k trechos mais relevantes para a query.
+        """Recupera os k trechos mais relevantes para a query (busca híbrida).
 
-        Usa busca vetorial quando disponível; caso contrário, faz fallback por
-        palavra-chave (LIKE) sobre a tabela `documents`.
+        Combina busca vetorial (semântica) com busca por palavra-chave (LIKE),
+        priorizando os resultados semânticos e completando com os léxicos,
+        deduplicando. Sem extras vetoriais instalados, equivale ao fallback por
+        palavra-chave.
         """
         query = (query or "").strip()
         if not query:
             return []
-        hits = self._vector.search(query, k)
-        if hits:
-            return hits
-        return self._keyword_search(query, k)
+        vector_hits = self._vector.search(query, k)
+        keyword_hits = self._keyword_search(query, k)
+
+        merged: list[str] = []
+        seen: set[str] = set()
+        for hit in [*vector_hits, *keyword_hits]:
+            key = (hit or "").strip()
+            if key and key not in seen:
+                seen.add(key)
+                merged.append(hit)
+            if len(merged) >= k:
+                break
+        return merged
 
     def _keyword_search(self, query: str, k: int) -> list[str]:
         import re

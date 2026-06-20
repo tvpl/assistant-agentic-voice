@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
 import type {
   AIState,
   ChatLine,
@@ -48,6 +49,7 @@ interface AppState {
   applyEvent: (ev: ServerEvent) => void;
   pushChat: (line: ChatLine) => void;
   clearProposal: () => void;
+  setError: (msg: string) => void;
   clearError: () => void;
   setToast: (msg: string) => void;
   clearToast: () => void;
@@ -59,7 +61,25 @@ const SAVED_LABEL: Record<string, string> = {
   decision: "Decisão salva!",
 };
 
-export const useStore = create<AppState>((set) => ({
+// Storage seguro: usa localStorage no browser e um fallback em memória em
+// ambientes sem DOM (testes em node), evitando erros na hidratação.
+const memoryMap: Record<string, string> = {};
+const safeStorage =
+  typeof localStorage !== "undefined"
+    ? localStorage
+    : {
+        getItem: (k: string) => (k in memoryMap ? memoryMap[k] : null),
+        setItem: (k: string, v: string) => {
+          memoryMap[k] = v;
+        },
+        removeItem: (k: string) => {
+          delete memoryMap[k];
+        },
+      };
+
+export const useStore = create<AppState>()(
+  persist(
+    (set) => ({
   connected: false,
   connStatus: "connecting",
   mode: "copilot",
@@ -90,6 +110,7 @@ export const useStore = create<AppState>((set) => ({
   markPending: (kind) => set({ pendingKind: kind, busy: true }),
   pushChat: (line) => set((s) => ({ chat: [...s.chat, line] })),
   clearProposal: () => set({ proposal: null }),
+  setError: (msg) => set({ error: msg }),
   clearError: () => set({ error: null }),
   setToast: (msg) => set({ toast: msg }),
   clearToast: () => set({ toast: null }),
@@ -120,6 +141,9 @@ export const useStore = create<AppState>((set) => ({
                 { speaker: ev.speaker, text: ev.text, ts: ev.ts },
               ].slice(-300),
             };
+          case "transcript_history":
+            // Backend é a fonte de verdade da transcrição: substitui a local.
+            return { transcript: ev.segments.slice(-300) };
           case "summary":
             return {
               summaries: [
@@ -170,4 +194,24 @@ export const useStore = create<AppState>((set) => ({
       })();
       return { ...ok, ...patch };
     }),
-}));
+    }),
+    {
+      name: "meeting-session",
+      version: 1,
+      storage: createJSONStorage(() => safeStorage),
+      // Persiste apenas dados úteis de UI; transcrição vem do backend e
+      // conexão/estado efêmero não devem ser restaurados.
+      partialize: (s) => ({
+        chat: s.chat,
+        summaries: s.summaries,
+        questions: s.questions,
+        insights: s.insights,
+        finalSummary: s.finalSummary,
+        sentiment: s.sentiment,
+        sentimentHistory: s.sentimentHistory,
+        score: s.score,
+        coaching: s.coaching,
+      }),
+    }
+  )
+);

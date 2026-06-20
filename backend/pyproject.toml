@@ -32,6 +32,10 @@ memory = [
 voice = [
     "piper-tts>=1.2",
 ]
+# Integrações externas (exportar ata para o Notion).
+integrations = [
+    "notion-client>=2.2",
+]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",

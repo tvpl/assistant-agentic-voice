@@ -130,9 +130,18 @@ O sistema foi endurecido para uso real:
   voltam apenas para o painel de origem (com correlação de `id`).
 - **Exportar ata:** `GET /api/meeting/{id}/export` gera a ata/transcrição em
   Markdown — disponível no botão **Exportar ata** do painel.
+- **Publicar no Notion (opcional):** `POST /api/meeting/{id}/export/notion`
+  cria a ata como página no Notion (botão **Enviar ao Notion**). Requer o extra
+  `integrations` e `NOTION_API_KEY`/`NOTION_PARENT_PAGE_ID`.
+- **Transcrição persistente:** os trechos são salvos no SQLite; ao reiniciar, a
+  reunião recente é **retomada** e novos painéis/reconexões recebem o histórico.
+- **Busca híbrida na memória:** combina recuperação semântica + por palavra-chave.
+- **Auto-intervenção configurável:** `intervention_triggers` na persona controlam
+  de fato quando a IA alerta (riscos, contradições, oportunidades, etc.).
 - **CORS configurável** via `ALLOWED_ORIGINS` (libere só o painel em produção).
 - **Janelas de contexto** (chat e sentimento) configuráveis na persona
   (`chat_context_minutes`, `sentiment_window_minutes`).
+- **CI:** GitHub Actions roda `pytest`, `vitest` e o build a cada push/PR.
 
 ## Roadmap
 

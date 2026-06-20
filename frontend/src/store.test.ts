@@ -41,6 +41,20 @@ describe("store.applyEvent", () => {
     expect(t[t.length - 1].text).toBe("l309");
   });
 
+  it("transcript_history substitui a transcrição local", () => {
+    apply({ type: "transcript", speaker: "Você", text: "antiga", ts: 1 });
+    apply({
+      type: "transcript_history",
+      segments: [
+        { speaker: "Você", text: "a", ts: 1 },
+        { speaker: "Participantes", text: "b", ts: 2 },
+      ],
+    });
+    const t = useStore.getState().transcript;
+    expect(t).toHaveLength(2);
+    expect(t[1].text).toBe("b");
+  });
+
   it("insere resumos no topo e limita a 20", () => {
     for (let i = 0; i < 22; i++) {
       apply({ type: "summary", window_minutes: 5, data: { resumo: `r${i}` } });

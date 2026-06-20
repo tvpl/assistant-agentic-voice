@@ -92,9 +92,18 @@ class MeetingEngine:
             return
         seg = TranscriptSegment(speaker=speaker, text=text)
         self.transcript.append(seg)
+        if self.memory:
+            self.memory.add_segment(self.meeting_id, speaker, text, seg.ts)
         await self.emit(
             {"type": "transcript", "speaker": speaker, "text": text, "ts": seg.ts}
         )
+
+    def load_transcript(self, segments: list[dict[str, Any]]) -> None:
+        """Recarrega a transcrição persistida (ao retomar uma reunião)."""
+        self.transcript = [
+            TranscriptSegment(speaker=s["speaker"], text=s["text"], ts=s["ts"])
+            for s in segments
+        ]
 
     def _transcript_text(self, last_minutes: float | None = None) -> str:
         segs = self.transcript
@@ -257,9 +266,26 @@ class MeetingEngine:
             riscos = data.get("riscos") or []
             graves = [r for r in riscos if str(r.get("severidade", "")).lower() == "alta"]
             contras = data.get("contradicoes") or []
+            oportun = data.get("oportunidades") or []
+            faltantes = data.get("informacoes_faltantes") or []
             # Limiar: quanto maior o threshold, mais cauteloso (intervém só em coisas graves).
             thr = self.persona.behavior.intervention_threshold
-            should = bool(graves) or (bool(contras) and thr < 0.8)
+
+            triggers = [t.lower() for t in self.persona.behavior.intervention_triggers]
+
+            def fires(*needles: str) -> bool:
+                return any(n in t for t in triggers for n in needles)
+
+            if not triggers:
+                # Sem gatilhos configurados: comportamento padrão (riscos/contradições).
+                should = bool(graves) or (bool(contras) and thr < 0.8)
+            else:
+                should = (
+                    (fires("risco") and bool(graves))
+                    or (fires("contrad") and bool(contras) and thr < 0.8)
+                    or (fires("oportunidad") and bool(oportun))
+                    or (fires("inform", "faltant") and bool(faltantes))
+                )
             if should:
                 await self.emit(
                     {

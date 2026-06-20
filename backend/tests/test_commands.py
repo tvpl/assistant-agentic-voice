@@ -11,6 +11,7 @@ def test_set_mode_and_save_note_and_capture():
         with c.websocket_connect("/ws") as ws:
             ws.receive_json()  # mode inicial
             ws.receive_json()  # state inicial
+            ws.receive_json()  # transcript_history inicial
 
             # set_mode reflete no broadcast
             ws.send_json({"command": "set_mode", "mode": "participant"})
@@ -34,6 +35,7 @@ def test_unknown_command_is_ignored():
         with c.websocket_connect("/ws") as ws:
             ws.receive_json()
             ws.receive_json()
+            ws.receive_json()  # transcript_history inicial
             ws.send_json({"command": "nao_existe"})
             # Não deve derrubar a conexão: um comando válido ainda responde.
             ws.send_json({"command": "set_mode", "mode": "silent"})
@@ -60,6 +62,7 @@ def test_command_error_goes_to_origin_with_id():
         with c.websocket_connect("/ws") as ws:
             ws.receive_json()  # mode inicial
             ws.receive_json()  # state inicial
+            ws.receive_json()  # transcript_history inicial
             # Modo inválido -> ValueError no handler -> erro direcionado com id.
             ws.send_json({"command": "set_mode", "mode": "xyz", "id": "req-1"})
             msgs = [ws.receive_json() for _ in range(2)]  # error + state(LISTENING)

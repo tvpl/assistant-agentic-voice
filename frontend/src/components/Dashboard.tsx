@@ -145,9 +145,18 @@ export function Dashboard() {
       <Card title="Histórico de reuniões">
         <ul className="space-y-1 text-sm">
           {data.meetings.map((m) => (
-            <li key={m.id} className="flex justify-between text-gray-300">
-              <span>{m.title ?? `Reunião #${m.id}`}</span>
-              <span className="text-gray-400">{fmtDate(m.started_at)}</span>
+            <li key={m.id} className="flex items-center justify-between gap-2 text-gray-300">
+              <span className="truncate">{m.title ?? `Reunião #${m.id}`}</span>
+              <span className="flex items-center gap-3 whitespace-nowrap">
+                <span className="text-gray-400">{fmtDate(m.started_at)}</span>
+                <a
+                  href={`/api/meeting/${m.id}/export`}
+                  className="rounded text-sky-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                  title="Baixar a ata desta reunião (Markdown)"
+                >
+                  ver ata
+                </a>
+              </span>
             </li>
           ))}
         </ul>

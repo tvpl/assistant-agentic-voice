@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     # Nível de log (DEBUG, INFO, WARNING, ERROR).
     log_level: str = "INFO"
 
+    # Integração opcional com o Notion (exportar ata). Sem isto, o endpoint
+    # responde com instruções de configuração (mesmo padrão "opcional" do TTS).
+    notion_api_key: str | None = None
+    notion_parent_page_id: str | None = None
+
     # Caminho do template de persona.
     persona_file: str = str(BACKEND_DIR / "personas" / "default.yaml")
 
