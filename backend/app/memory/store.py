@@ -42,14 +42,21 @@ CREATE TABLE IF NOT EXISTS segments (
 
 
 class MemoryStore:
-    def __init__(self, data_dir: str) -> None:
-        Path(data_dir).mkdir(parents=True, exist_ok=True)
+    def __init__(self, data_dir: str, ephemeral: bool = False) -> None:
+        self.ephemeral = ephemeral
         self.data_dir = data_dir
-        self.path = str(Path(data_dir) / "memory.db")
-        self._conn = sqlite3.connect(self.path, check_same_thread=False)
+        if ephemeral:
+            # Nada vai para o disco: banco em memória e índice vetorial inerte.
+            self.path = ":memory:"
+            self._conn = sqlite3.connect(self.path, check_same_thread=False)
+            self._vector = _NullVector()
+        else:
+            Path(data_dir).mkdir(parents=True, exist_ok=True)
+            self.path = str(Path(data_dir) / "memory.db")
+            self._conn = sqlite3.connect(self.path, check_same_thread=False)
+            self._vector = _VectorIndex(data_dir)
         self._conn.executescript(SCHEMA)
         self._conn.commit()
-        self._vector = _VectorIndex(data_dir)
 
     def start_meeting(self, title: str | None = None) -> int:
         cur = self._conn.execute(
@@ -210,6 +217,19 @@ class MemoryStore:
             (*params, k),
         ).fetchall()
         return [r[0] for r in rows]
+
+
+class _NullVector:
+    """Índice vetorial inerte (modo efêmero): nada é indexado nem persistido."""
+
+    def add(self, text: str) -> None:
+        return
+
+    def flush(self) -> None:
+        return
+
+    def search(self, query: str, k: int) -> list[str]:
+        return []
 
 
 class _VectorIndex:

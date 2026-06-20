@@ -58,6 +58,12 @@ class Settings(BaseSettings):
     # Armazenamento da memória de longo prazo (Fase 2).
     data_dir: str = str(BACKEND_DIR / "data")
 
+    # Privacidade & segurança.
+    ephemeral: bool = False             # não persiste nada em disco (SQLite :memory:)
+    api_key: str | None = None          # se definido, exige X-API-Key / ?key= no WS
+    rate_limit_per_min: int = 120       # comandos/min por conexão (0 = sem limite)
+    max_cost_usd_per_meeting: float = 0.0  # alerta de custo (0 = desabilitado)
+
     # TTS / voz (Fase 3). Sem dispositivo, a fala é gravada como WAV em data/.
     tts_enabled: bool = True
     tts_model_path: str = str(BACKEND_DIR / "models" / "piper" / "voice.onnx")

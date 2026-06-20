@@ -4,7 +4,9 @@ import type { ServerEvent } from "./types";
 
 function wsUrl(): string {
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  return `${proto}://${location.host}/ws`;
+  const key = useStore.getState().apiKey;
+  const q = key ? `?key=${encodeURIComponent(key)}` : "";
+  return `${proto}://${location.host}/ws${q}`;
 }
 
 const BASE_DELAY = 1500;

@@ -102,4 +102,5 @@ export type ServerEvent =
   | { type: "coaching"; data: CoachingData }
   | { type: "capture"; active: boolean }
   | { type: "saved"; kind: string }
+  | { type: "budget_warning"; cost_usd: number; budget_usd: number }
   | { type: "error"; message: string };

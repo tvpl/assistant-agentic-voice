@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import type { DashboardData } from "../types";
+import { authFetch, withKey } from "../api";
 import { Button, Card } from "./ui";
 
 function fmtDate(ts: number): string {
@@ -29,7 +30,7 @@ export function Dashboard() {
   const load = () => {
     setLoading(true);
     setError(false);
-    fetch("/api/dashboard")
+    authFetch("/api/dashboard")
       .then((r) => r.json())
       .then((d) => setData(d))
       .catch(() => setError(true))
@@ -150,7 +151,7 @@ export function Dashboard() {
               <span className="flex items-center gap-3 whitespace-nowrap">
                 <span className="text-gray-400">{fmtDate(m.started_at)}</span>
                 <a
-                  href={`/api/meeting/${m.id}/export`}
+                  href={withKey(`/api/meeting/${m.id}/export`)}
                   className="rounded text-sky-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                   title="Baixar a ata desta reunião (Markdown)"
                 >

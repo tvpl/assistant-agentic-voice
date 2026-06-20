@@ -146,6 +146,9 @@ class LLMProvider(abc.ABC):
             "output_tokens": self.total_output_tokens,
             "total_tokens": total,
             "avg_latency_s": avg,
+            "cost_usd": estimate_cost(
+                self.model, self.total_input_tokens, self.total_output_tokens
+            ),
         }
 
     async def generate_json(self, system: str, prompt: str) -> dict[str, Any]:
@@ -178,6 +181,26 @@ class LLMProvider(abc.ABC):
 
         logger.error("generate_json: não foi possível obter JSON válido após retry")
         return {"_raw": resp2.text}
+
+
+# Preço aproximado por 1M de tokens (USD): (entrada, saída). Casado por substring
+# do nome do modelo; usado só para estimativa de custo/observabilidade.
+PRICING: dict[str, tuple[float, float]] = {
+    "opus": (15.0, 75.0),
+    "sonnet": (3.0, 15.0),
+    "haiku": (0.8, 4.0),
+    "gpt-4o-mini": (0.15, 0.6),
+    "gpt-4o": (2.5, 10.0),
+    "gpt-4": (10.0, 30.0),
+}
+_DEFAULT_PRICE = (1.0, 3.0)
+
+
+def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float:
+    """Estimativa de custo em USD para um modelo e contagem de tokens."""
+    name = (model or "").lower()
+    price = next((p for key, p in PRICING.items() if key in name), _DEFAULT_PRICE)
+    return round(input_tokens / 1e6 * price[0] + output_tokens / 1e6 * price[1], 4)
 
 
 def _try_parse(text: str) -> dict[str, Any] | None:

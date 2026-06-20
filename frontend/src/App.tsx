@@ -15,8 +15,10 @@ import { CoachingPanel, ScorePanel, SentimentBar } from "./components/Analysis";
 import { Dashboard } from "./components/Dashboard";
 import { Chat } from "./components/Chat";
 import { VoicePanel } from "./components/VoicePanel";
+import { ConsentBanner } from "./components/ConsentBanner";
 import { useMeetingSocket } from "./ws";
 import { useStore } from "./store";
+import { authFetch } from "./api";
 
 type Tab = "live" | "dashboard";
 const TABS: { id: Tab; label: string }[] = [
@@ -38,7 +40,7 @@ export default function App() {
 
   const loadHealth = useCallback(() => {
     setHealthError(false);
-    fetch("/api/health")
+    authFetch("/api/health")
       .then((r) => r.json())
       .then((d) => {
         if (d.ai_name) setAiName(d.ai_name);
@@ -66,6 +68,7 @@ export default function App() {
   return (
     <div className="flex h-screen flex-col">
       <StatusBar aiName={aiName} model={model} />
+      <ConsentBanner />
 
       {healthError && (
         <div className="flex items-center justify-between gap-4 bg-amber-950 px-5 py-1.5 text-sm text-amber-200">

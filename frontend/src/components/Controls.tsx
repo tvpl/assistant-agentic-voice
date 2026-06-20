@@ -13,6 +13,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useStore } from "../store";
+import { authFetch, withKey } from "../api";
 import { Button } from "./ui";
 
 const AUDIENCES = ["apresentador", "entrevistado", "cliente", "executivo", "equipe"];
@@ -33,7 +34,7 @@ export function Controls({ send }: { send: (m: Record<string, unknown>) => void 
     if (meetingId == null) return;
     setSendingNotion(true);
     try {
-      const r = await fetch(`/api/meeting/${meetingId}/export/notion`, {
+      const r = await authFetch(`/api/meeting/${meetingId}/export/notion`, {
         method: "POST",
       });
       const d = await r.json();
@@ -143,7 +144,7 @@ export function Controls({ send }: { send: (m: Record<string, unknown>) => void 
       </Button>
 
       <a
-        href={meetingId != null ? `/api/meeting/${meetingId}/export` : undefined}
+        href={meetingId != null ? withKey(`/api/meeting/${meetingId}/export`) : undefined}
         aria-disabled={meetingId == null}
         className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
           meetingId != null

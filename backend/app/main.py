@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
@@ -16,6 +16,7 @@ from .config import get_persona, get_settings
 from .logging_config import get_logger, setup_logging
 from .memory.store import MemoryStore
 from .modes import AIState, Mode
+from .ratelimit import TokenBucket
 
 logger = get_logger("api")
 
@@ -71,7 +72,9 @@ async def lifespan(app: FastAPI):
         )
     app.state.settings = settings
     app.state.persona = persona
-    app.state.memory = MemoryStore(settings.data_dir)
+    app.state.memory = MemoryStore(settings.data_dir, ephemeral=settings.ephemeral)
+    if settings.ephemeral:
+        logger.info("Modo efêmero ativo — nada será persistido em disco.")
     app.state.engine = MeetingEngine(
         persona, settings, emit=manager.broadcast, memory=app.state.memory
     )
@@ -114,6 +117,20 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def api_key_middleware(request: Request, call_next):
+    """Auth opcional do REST: se `api_key` estiver definida, exige X-API-Key
+    (header) ou `?key=` (query, p/ downloads). Não afeta o WebSocket."""
+    key = get_settings().api_key
+    if key:
+        provided = request.headers.get("x-api-key") or request.query_params.get("key")
+        if provided != key:
+            return JSONResponse(
+                {"detail": "API key inválida ou ausente."}, status_code=401
+            )
+    return await call_next(request)
 
 
 @app.get("/api/health")
@@ -391,7 +408,13 @@ async def stop_capture() -> None:
 
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket) -> None:
+    settings = app.state.settings
+    # Auth opcional do WS via query param ?key= (espelha o X-API-Key do REST).
+    if settings.api_key and ws.query_params.get("key") != settings.api_key:
+        await ws.close(code=1008)
+        return
     await manager.connect(ws)
+    bucket = TokenBucket(settings.rate_limit_per_min)
     engine: MeetingEngine = app.state.engine
     # Estado inicial para o painel recém-conectado (inclui a transcrição já
     # acumulada, para que reconexões e novos painéis fiquem sincronizados).
@@ -409,6 +432,12 @@ async def websocket_endpoint(ws: WebSocket) -> None:
     try:
         while True:
             msg = await ws.receive_json()
+            if not bucket.allow():
+                await ws.send_json(
+                    {"type": "error", "message": "Muitos comandos — tente em instantes.",
+                     **({"id": msg["id"]} if msg.get("id") is not None else {})}
+                )
+                continue
             try:
                 await handle_command(engine, msg)
             except Exception as exc:

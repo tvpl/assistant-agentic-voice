@@ -52,6 +52,7 @@ class MeetingEngine:
         self.pending_speech: dict[str, str] | None = None
         self._summary_task: asyncio.Task | None = None
         self._capture = None  # AudioCapture, p/ gate de eco durante a fala da IA
+        self._budget_warned = False
         # Serializa operações que mudam o estado da IA (evita corrida entre o
         # resumo rotativo e pedidos manuais do painel).
         self._lock = asyncio.Lock()
@@ -81,6 +82,21 @@ class MeetingEngine:
     async def set_state(self, state: AIState) -> None:
         self.state = state
         await self.emit({"type": "state", "state": state.value})
+        if state == AIState.LISTENING:
+            await self._check_budget()
+
+    async def _check_budget(self) -> None:
+        """Emite um alerta único quando o custo da reunião excede o teto."""
+        budget = self.settings.max_cost_usd_per_meeting
+        if budget <= 0 or self._budget_warned or self._llm is None:
+            return
+        cost = self._llm.metrics().get("cost_usd", 0.0)
+        if cost >= budget:
+            self._budget_warned = True
+            logger.warning("Custo da reunião excedeu o teto: $%.4f >= $%.4f", cost, budget)
+            await self.emit(
+                {"type": "budget_warning", "cost_usd": cost, "budget_usd": budget}
+            )
 
     async def set_mode(self, mode: Mode) -> None:
         self.mode = mode

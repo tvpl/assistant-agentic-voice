@@ -42,7 +42,11 @@ interface AppState {
   capturing: boolean;
   error: string | null;
   toast: string | null;
+  apiKey: string | null;
+  consent: boolean;
 
+  setApiKey: (k: string | null) => void;
+  setConsent: (v: boolean) => void;
   setConnected: (v: boolean) => void;
   setConnStatus: (s: ConnStatus) => void;
   setMeetingId: (id: number | null) => void;
@@ -104,7 +108,11 @@ export const useStore = create<AppState>()(
   capturing: false,
   error: null,
   toast: null,
+  apiKey: null,
+  consent: false,
 
+  setApiKey: (k) => set({ apiKey: k || null }),
+  setConsent: (v) => set({ consent: v }),
   setConnected: (v) =>
     set({ connected: v, connStatus: v ? "connected" : "reconnecting" }),
   setConnStatus: (s) => set({ connStatus: s, connected: s === "connected" }),
@@ -191,6 +199,12 @@ export const useStore = create<AppState>()(
             return { capturing: ev.active };
           case "saved":
             return { toast: SAVED_LABEL[ev.kind] ?? "Salvo!" };
+          case "budget_warning":
+            return {
+              error: `Custo da reunião atingiu US$ ${ev.cost_usd.toFixed(
+                2
+              )} (teto US$ ${ev.budget_usd.toFixed(2)}).`,
+            };
           case "error":
             // Erro encerra qualquer indicador de carregamento pendente.
             return { error: ev.message, busy: false, pendingKind: null };
@@ -217,6 +231,8 @@ export const useStore = create<AppState>()(
         sentimentHistory: s.sentimentHistory,
         score: s.score,
         coaching: s.coaching,
+        apiKey: s.apiKey,
+        consent: s.consent,
       }),
     }
   )

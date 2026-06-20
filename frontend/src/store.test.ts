@@ -28,6 +28,8 @@ const reset = () =>
     capturing: false,
     error: null,
     toast: null,
+    apiKey: null,
+    consent: false,
   });
 
 describe("store.applyEvent", () => {
