@@ -9,7 +9,9 @@ import { useStore } from "../store";
 export function VoicePanel({ send }: { send: (m: Record<string, unknown>) => void }) {
   const proposal = useStore((s) => s.proposal);
   const state = useStore((s) => s.state);
+  const mode = useStore((s) => s.mode);
   const [draft, setDraft] = useState("");
+  const voiceEnabled = mode === "participant" || mode === "auto";
 
   useEffect(() => {
     if (proposal) setDraft(proposal.text);
@@ -20,6 +22,12 @@ export function VoicePanel({ send }: { send: (m: Record<string, unknown>) => voi
       <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
         Participação por voz (com autorização)
       </h3>
+
+      {!voiceEnabled && (
+        <p className="mb-2 rounded bg-amber-950/60 px-2 py-1 text-xs text-amber-300">
+          Ative o modo <strong>Participante</strong> para a IA falar na reunião.
+        </p>
+      )}
 
       <div className="mb-2 flex flex-wrap gap-2">
         <button

@@ -98,5 +98,6 @@ export type ServerEvent =
   | { type: "sentiment"; data: SentimentData }
   | { type: "score"; data: ScoreData }
   | { type: "coaching"; data: CoachingData }
+  | { type: "capture"; active: boolean }
   | { type: "saved"; kind: string }
   | { type: "error"; message: string };

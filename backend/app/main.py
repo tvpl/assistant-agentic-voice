@@ -83,13 +83,17 @@ app.add_middleware(
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
     persona = get_persona()
+    engine = app.state.engine
     return {
         "status": "ok",
         "ai_name": persona.name,
         "provider": persona.model.provider,
         "model": persona.model.name,
-        "mode": app.state.engine.mode.value,
-        "state": app.state.engine.state.value,
+        "mode": engine.mode.value,
+        "state": engine.state.value,
+        "capturing": app.state.capture is not None,
+        "segments": len(engine.transcript),
+        "meeting_id": engine.meeting_id,
     }
 
 
@@ -202,8 +206,11 @@ async def start_capture(engine: MeetingEngine) -> None:
         capture.start()
         app.state.capture = capture
         await engine.set_state(AIState.LISTENING)
+        await manager.broadcast({"type": "capture", "active": True})
         asyncio.create_task(capture.run(engine.add_segment))
     except Exception as exc:  # hardware/lib ausentes
+        app.state.capture = None
+        await manager.broadcast({"type": "capture", "active": False})
         await manager.broadcast(
             {"type": "error", "message": f"Captura de áudio indisponível: {exc}"}
         )
@@ -214,6 +221,7 @@ async def stop_capture() -> None:
         app.state.capture.stop()
         app.state.capture = None
         await app.state.engine.set_state(AIState.IDLE)
+    await manager.broadcast({"type": "capture", "active": False})
 
 
 @app.websocket("/ws")

@@ -1,17 +1,22 @@
 import { useState } from "react";
+import { useStore } from "../store";
+
+const AUDIENCES = ["apresentador", "entrevistado", "cliente", "executivo", "equipe"];
 
 export function Controls({ send }: { send: (m: Record<string, unknown>) => void }) {
-  const [capturing, setCapturing] = useState(false);
+  // Estado da captura vem do backend (evento "capture") — sem dessincronização.
+  const capturing = useStore((s) => s.capturing);
+  const [audience, setAudience] = useState(AUDIENCES[0]);
 
   const toggleCapture = () => {
     send({ command: capturing ? "stop_capture" : "start_capture" });
-    setCapturing(!capturing);
   };
 
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <button
         onClick={toggleCapture}
+        aria-label={capturing ? "Parar captura de áudio" : "Iniciar captura de áudio"}
         className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
           capturing ? "bg-red-700 hover:bg-red-600" : "bg-emerald-700 hover:bg-emerald-600"
         }`}
@@ -24,12 +29,26 @@ export function Controls({ send }: { send: (m: Record<string, unknown>) => void 
       >
         Resumir agora
       </button>
-      <button
-        onClick={() => send({ command: "request_questions", audience: "apresentador" })}
-        className="rounded-lg bg-gray-800 px-3 py-1.5 text-sm hover:bg-gray-700"
-      >
-        Sugerir perguntas
-      </button>
+      <div className="flex items-center gap-1">
+        <button
+          onClick={() => send({ command: "request_questions", audience })}
+          className="rounded-lg bg-gray-800 px-3 py-1.5 text-sm hover:bg-gray-700"
+        >
+          Sugerir perguntas
+        </button>
+        <select
+          value={audience}
+          onChange={(e) => setAudience(e.target.value)}
+          aria-label="Público das perguntas"
+          className="rounded bg-gray-800 px-1.5 py-1.5 text-xs capitalize outline-none"
+        >
+          {AUDIENCES.map((a) => (
+            <option key={a} value={a}>
+              {a}
+            </option>
+          ))}
+        </select>
+      </div>
       <button
         onClick={() => send({ command: "request_risks" })}
         className="rounded-lg bg-gray-800 px-3 py-1.5 text-sm hover:bg-gray-700"

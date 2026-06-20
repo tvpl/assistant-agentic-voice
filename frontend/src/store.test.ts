@@ -1,0 +1,85 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { useStore } from "./store";
+import type { ServerEvent } from "./types";
+
+const apply = (ev: ServerEvent) => useStore.getState().applyEvent(ev);
+const reset = () =>
+  useStore.setState({
+    connected: false,
+    mode: "copilot",
+    state: "idle",
+    transcript: [],
+    summaries: [],
+    questions: [],
+    insights: null,
+    finalSummary: null,
+    chat: [],
+    interventions: [],
+    proposal: null,
+    sentiment: null,
+    sentimentHistory: [],
+    score: null,
+    coaching: null,
+    capturing: false,
+    error: null,
+  });
+
+describe("store.applyEvent", () => {
+  beforeEach(reset);
+
+  it("limita a transcrição a 300 linhas", () => {
+    for (let i = 0; i < 310; i++) {
+      apply({ type: "transcript", speaker: "Você", text: `l${i}`, ts: i });
+    }
+    const t = useStore.getState().transcript;
+    expect(t).toHaveLength(300);
+    expect(t[t.length - 1].text).toBe("l309");
+  });
+
+  it("insere resumos no topo e limita a 20", () => {
+    for (let i = 0; i < 22; i++) {
+      apply({ type: "summary", window_minutes: 5, data: { resumo: `r${i}` } });
+    }
+    const s = useStore.getState().summaries;
+    expect(s).toHaveLength(20);
+    expect(s[0].data.resumo).toBe("r21");
+  });
+
+  it("acumula histórico de sentimento até 30", () => {
+    for (let i = 0; i < 35; i++) {
+      apply({ type: "sentiment", data: { clima: "neutro", score: 0.5 } });
+    }
+    expect(useStore.getState().sentimentHistory).toHaveLength(30);
+  });
+
+  it("ciclo de proposta: speech_proposal define, speaking limpa", () => {
+    apply({ type: "speech_proposal", text: "olá", kind: "comentar" });
+    expect(useStore.getState().proposal?.text).toBe("olá");
+    apply({ type: "speaking", text: "olá" });
+    expect(useStore.getState().proposal).toBeNull();
+  });
+
+  it("extrai mensagem de intervenção", () => {
+    apply({ type: "intervention", data: {}, contradicoes: ["A vs B"] });
+    expect(useStore.getState().interventions[0]).toBe("A vs B");
+  });
+
+  it("capture reflete o estado do backend", () => {
+    apply({ type: "capture", active: true });
+    expect(useStore.getState().capturing).toBe(true);
+    apply({ type: "capture", active: false });
+    expect(useStore.getState().capturing).toBe(false);
+  });
+
+  it("erro é definido e limpo por sucesso ou clearError", () => {
+    apply({ type: "error", message: "falhou" });
+    expect(useStore.getState().error).toBe("falhou");
+    // Um resultado bem-sucedido limpa o erro.
+    apply({ type: "score", data: { nota_geral: 80 } });
+    expect(useStore.getState().error).toBeNull();
+    // clearError também limpa.
+    apply({ type: "error", message: "de novo" });
+    useStore.getState().clearError();
+    expect(useStore.getState().error).toBeNull();
+  });
+});

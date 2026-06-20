@@ -43,6 +43,11 @@ class AudioCapture:
 
     # --- API pública ------------------------------------------------------
     def start(self, capture_loopback: bool = True, capture_mic: bool = True) -> None:
+        # Valida a dependência de áudio de forma síncrona para que a falha
+        # apareça aqui (e vire um erro no painel), e não silenciosamente numa
+        # thread — o que faria a captura parecer ativa sem capturar nada.
+        import soundcard  # noqa: F401
+
         self._stop.clear()
         if capture_mic:
             self._threads.append(

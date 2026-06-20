@@ -22,19 +22,31 @@ type Tab = "live" | "dashboard";
 export default function App() {
   const { send } = useMeetingSocket();
   const error = useStore((s) => s.error);
+  const clearError = useStore((s) => s.clearError);
   const [aiName, setAiName] = useState("AI Meeting Agent");
+  const [model, setModel] = useState<{ provider: string; model: string } | null>(null);
   const [tab, setTab] = useState<Tab>("live");
 
   useEffect(() => {
     fetch("/api/health")
       .then((r) => r.json())
-      .then((d) => d.ai_name && setAiName(d.ai_name))
+      .then((d) => {
+        if (d.ai_name) setAiName(d.ai_name);
+        if (d.provider) setModel({ provider: d.provider, model: d.model });
+      })
       .catch(() => {});
   }, []);
 
+  // Auto-dismiss do toast de erro após alguns segundos.
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(clearError, 6000);
+    return () => clearTimeout(t);
+  }, [error, clearError]);
+
   return (
     <div className="flex h-screen flex-col">
-      <StatusBar aiName={aiName} />
+      <StatusBar aiName={aiName} model={model} />
 
       <div className="flex gap-1 border-b border-gray-800 px-5 pt-2">
         {(["live", "dashboard"] as Tab[]).map((t) => (
@@ -64,7 +76,16 @@ export default function App() {
           </div>
 
           {error && (
-            <div className="bg-red-950 px-5 py-1.5 text-sm text-red-300">⚠ {error}</div>
+            <div className="flex items-center justify-between gap-4 bg-red-950 px-5 py-1.5 text-sm text-red-300">
+              <span>⚠ {error}</span>
+              <button
+                onClick={clearError}
+                aria-label="Fechar aviso"
+                className="rounded px-2 text-red-200 hover:bg-red-900"
+              >
+                ✕
+              </button>
+            </div>
           )}
 
           <main className="grid flex-1 grid-cols-1 gap-4 overflow-hidden p-4 lg:grid-cols-3">

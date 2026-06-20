@@ -129,6 +129,7 @@ sentimento, decisões, temas recorrentes e lista de reuniões — via `GET /api/
 ## Testes
 
 ```bash
-cd backend && source .venv/bin/activate && pytest
-cd frontend && npm run build      # checagem de tipos + build
+cd backend && source .venv/bin/activate && pytest      # testes do backend
+cd frontend && npm test                                # testes do store (vitest)
+cd frontend && npm run build                           # checagem de tipos + build
 ```
