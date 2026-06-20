@@ -48,7 +48,10 @@ transcrição é **local e grátis** (`faster-whisper`), e o raciocínio usa **u
 ```bash
 cd backend
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -e ".[audio,dev]"        # sem captura: pip install -e ".[dev]"
+pip install -e ".[dev]"               # núcleo (texto). Extras opcionais abaixo:
+#   ".[audio]"  → captura + transcrição local (faster-whisper, soundcard)
+#   ".[memory]" → memória de longo prazo vetorial (lancedb + embeddings)
+#   ".[voice]"  → fala na reunião (Piper TTS)
 cp ../.env.example .env               # edite e coloque sua API key
 uvicorn app.main:app --reload --port 8000
 ```
@@ -81,16 +84,37 @@ Para usar OpenAI em vez de Claude, basta `model.provider: openai` e `model.name:
 
 - **Silenciosa** — só escuta e transcreve.
 - **Copiloto** — envia insights/resumos/perguntas **apenas para você** (a IA não fala).
-- **Participante** — pode **falar na reunião** mediante autorização (Fase 3).
-- **Auto-intervenção** — pode intervir ao detectar riscos/contradições/oportunidades.
+- **Participante** — pode **falar na reunião** mediante autorização.
+- **Auto-intervenção** — emite **alertas proativos** ao detectar riscos graves/contradições
+  (texto). Pode também *propor* uma fala automaticamente, mas **falar exige sua autorização**.
+
+## Memória de longo prazo (Fase 2)
+
+A IA persiste resumos, insights, decisões e atas em `backend/data/memory.db` (SQLite) e
+recupera contexto relevante para enriquecer respostas. Com o extra `memory` instalado, a busca
+é **semântica** (lancedb + embeddings locais); sem ele, há **fallback por palavra-chave**.
+Para dar conhecimento próprio à IA, liste arquivos (PDF/MD/TXT) em `knowledge_base.paths` no
+`personas/default.yaml` — eles são ingeridos na inicialização.
+
+## Voz na reunião (Fase 3) — só com autorização
+
+1. Instale o extra: `pip install -e ".[voice]"` e baixe uma voz Piper (.onnx) para
+   `backend/models/piper/` (ex.: `pt_BR-faber-medium` em
+   [piper-voices](https://huggingface.co/rhasspy/piper-voices)); aponte `TTS_MODEL_PATH`.
+2. Instale um **cabo de áudio virtual** e selecione-o como **microfone** na reunião:
+   Windows → VB-Cable · macOS → BlackHole · Linux → `pactl load-module module-null-sink`.
+   Aponte `TTS_OUTPUT_DEVICE` para esse cabo.
+3. No painel (modo *Participante*/*Auto*): clique em **Propor resposta/pergunta/comentário** →
+   a IA redige a fala → você **revisa/edita** → **Autorizar e falar**. Sem modelo/dispositivo,
+   a fala é gravada como WAV em `backend/data/` (dry-run), útil para testar.
 
 ## Roadmap
 
-- **Fase 1 (este MVP):** captura → transcrição → painel, resumos rotativos, perguntas, riscos,
+- **Fase 1:** captura → transcrição → painel, resumos rotativos, perguntas, riscos,
   chat privado com a IA, persona configurável, provedor Anthropic/OpenAI. ✅
-- **Fase 2:** memória de longo prazo (SQLite + vetorial), ingestão de PDFs/notas, decisões,
-  resumo final/ata, auto-intervenção em texto.
-- **Fase 3:** voz (Piper TTS) + cabo de áudio virtual, fluxo de "autorizar fala".
+- **Fase 2:** memória de longo prazo (SQLite + vetorial), ingestão de PDFs/notas, resumo
+  final/ata, auto-intervenção em texto. ✅
+- **Fase 3:** voz (Piper TTS) + cabo de áudio virtual, fluxo "propor → autorizar → falar". ✅
 - **Fase 4:** análise de sentimento, score da reunião, dashboard executivo.
 
 ## Testes

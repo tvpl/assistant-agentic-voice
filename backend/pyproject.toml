@@ -28,6 +28,10 @@ memory = [
     "sentence-transformers>=2.6",
     "pypdf>=4.0",
 ]
+# Voz na reunião (Fase 3): síntese local com Piper.
+voice = [
+    "piper-tts>=1.2",
+]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",

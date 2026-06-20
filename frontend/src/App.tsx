@@ -3,8 +3,15 @@ import { StatusBar } from "./components/StatusBar";
 import { ModeSelector } from "./components/ModeSelector";
 import { Controls } from "./components/Controls";
 import { Transcript } from "./components/Transcript";
-import { Insights, Questions, Summary } from "./components/Panels";
+import {
+  FinalSummary,
+  Insights,
+  Interventions,
+  Questions,
+  Summary,
+} from "./components/Panels";
 import { Chat } from "./components/Chat";
+import { VoicePanel } from "./components/VoicePanel";
 import { useMeetingSocket } from "./ws";
 import { useStore } from "./store";
 
@@ -40,12 +47,17 @@ export default function App() {
 
         <section className="space-y-4 overflow-y-auto lg:col-span-1">
           <Summary />
+          <Interventions />
           <Insights />
           <Questions send={send} />
+          <FinalSummary />
         </section>
 
-        <section className="overflow-hidden lg:col-span-1">
-          <Chat send={send} />
+        <section className="space-y-4 overflow-y-auto lg:col-span-1">
+          <VoicePanel send={send} />
+          <div className="h-[60vh]">
+            <Chat send={send} />
+          </div>
         </section>
       </main>
     </div>

@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     # Armazenamento da memória de longo prazo (Fase 2).
     data_dir: str = str(BACKEND_DIR / "data")
 
+    # TTS / voz (Fase 3). Sem dispositivo, a fala é gravada como WAV em data/.
+    tts_enabled: bool = True
+    tts_model_path: str = str(BACKEND_DIR / "models" / "piper" / "voice.onnx")
+    tts_output_device: str | None = None
+
 
 # --------------------------------------------------------------------------- #
 # Modelos da persona

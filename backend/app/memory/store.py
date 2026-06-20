@@ -25,16 +25,24 @@ CREATE TABLE IF NOT EXISTS notes (
     payload TEXT NOT NULL,       -- JSON
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source TEXT,                 -- arquivo/origem do trecho
+    text TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
 """
 
 
 class MemoryStore:
     def __init__(self, data_dir: str) -> None:
         Path(data_dir).mkdir(parents=True, exist_ok=True)
+        self.data_dir = data_dir
         self.path = str(Path(data_dir) / "memory.db")
         self._conn = sqlite3.connect(self.path, check_same_thread=False)
         self._conn.executescript(SCHEMA)
         self._conn.commit()
+        self._vector = _VectorIndex(data_dir)
 
     def start_meeting(self, title: str | None = None) -> int:
         cur = self._conn.execute(
@@ -67,3 +75,109 @@ class MemoryStore:
         return [
             {"kind": k, "payload": json.loads(p), "created_at": c} for k, p, c in rows
         ]
+
+    # --- base de conhecimento / recuperação semântica ---------------------
+    def add_documents(self, texts: list[str], source: str | None = None) -> int:
+        """Indexa trechos de texto (base de conhecimento, atas) para recuperação."""
+        added = 0
+        for t in texts:
+            t = (t or "").strip()
+            if not t:
+                continue
+            self._conn.execute(
+                "INSERT INTO documents (source, text, created_at) VALUES (?, ?, ?)",
+                (source, t, time.time()),
+            )
+            self._vector.add(t)
+            added += 1
+        self._conn.commit()
+        self._vector.flush()
+        return added
+
+    def search(self, query: str, k: int = 4) -> list[str]:
+        """Recupera os k trechos mais relevantes para a query.
+
+        Usa busca vetorial quando disponível; caso contrário, faz fallback por
+        palavra-chave (LIKE) sobre a tabela `documents`.
+        """
+        query = (query or "").strip()
+        if not query:
+            return []
+        hits = self._vector.search(query, k)
+        if hits:
+            return hits
+        return self._keyword_search(query, k)
+
+    def _keyword_search(self, query: str, k: int) -> list[str]:
+        import re
+
+        words = re.findall(r"\w+", query.lower(), flags=re.UNICODE)
+        terms = [w for w in words if len(w) > 3][:6]
+        if not terms:
+            return []
+        clause = " OR ".join("LOWER(text) LIKE ?" for _ in terms)
+        params = [f"%{t}%" for t in terms]
+        rows = self._conn.execute(
+            f"SELECT text FROM documents WHERE {clause} "
+            "ORDER BY created_at DESC LIMIT ?",
+            (*params, k),
+        ).fetchall()
+        return [r[0] for r in rows]
+
+
+class _VectorIndex:
+    """Índice vetorial opcional (lancedb + sentence-transformers).
+
+    Import tardio: se os extras de memória não estiverem instalados, fica inerte
+    e o `MemoryStore` cai no fallback por palavra-chave. Mesmo padrão lazy do STT.
+    """
+
+    def __init__(self, data_dir: str) -> None:
+        self.data_dir = data_dir
+        self._model = None
+        self._table = None
+        self._available: bool | None = None
+
+    def _ensure(self) -> bool:
+        if self._available is not None:
+            return self._available
+        try:
+            import lancedb
+            from sentence_transformers import SentenceTransformer
+
+            self._model = SentenceTransformer("all-MiniLM-L6-v2")
+            db = lancedb.connect(str(Path(self.data_dir) / "lancedb"))
+            self._db = db
+            self._table = None  # criado no primeiro add
+            self._available = True
+        except Exception:
+            self._available = False
+        return self._available
+
+    def _embed(self, text: str) -> list[float]:
+        return self._model.encode(text).tolist()  # type: ignore[union-attr]
+
+    def add(self, text: str) -> None:
+        if not self._ensure():
+            return
+        vec = self._embed(text)
+        if self._table is None:
+            self._table = self._db.create_table(
+                "documents",
+                data=[{"vector": vec, "text": text}],
+                mode="overwrite" if "documents" not in self._db.table_names() else "append",
+            )
+        else:
+            self._table.add([{"vector": vec, "text": text}])
+
+    def flush(self) -> None:  # lancedb persiste a cada add; nada a fazer.
+        return
+
+    def search(self, query: str, k: int) -> list[str]:
+        if not self._ensure() or self._table is None:
+            return []
+        try:
+            res = self._table.search(self._embed(query)).limit(k).to_list()
+            return [r["text"] for r in res]
+        except Exception:
+            return []

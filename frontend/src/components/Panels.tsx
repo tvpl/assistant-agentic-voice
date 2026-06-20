@@ -86,6 +86,59 @@ export function Insights() {
   );
 }
 
+export function FinalSummary() {
+  const fs = useStore((s) => s.finalSummary);
+  if (!fs) return null;
+  return (
+    <Card title="Resumo final · Ata">
+      <div className="space-y-2">
+        {fs.resumo_executivo && (
+          <p className="text-sm text-gray-200">{fs.resumo_executivo}</p>
+        )}
+        <div>
+          <p className="text-xs text-gray-400">Decisões</p>
+          <List items={fs.decisoes} empty="—" />
+        </div>
+        <div>
+          <p className="text-xs text-gray-400">Próximas ações</p>
+          <List
+            items={fs.proximas_acoes?.map((a) =>
+              a.responsavel ? `${a.acao} (${a.responsavel})` : a.acao
+            )}
+            empty="—"
+          />
+        </div>
+        <div>
+          <p className="text-xs text-amber-400">Riscos</p>
+          <List items={fs.riscos} empty="—" />
+        </div>
+        <div>
+          <p className="text-xs text-gray-400">Pendências</p>
+          <List items={fs.pendencias} empty="—" />
+        </div>
+        <div>
+          <p className="text-xs text-gray-400">Perguntas futuras</p>
+          <List items={fs.perguntas_futuras} empty="—" />
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+export function Interventions() {
+  const items = useStore((s) => s.interventions);
+  if (items.length === 0) return null;
+  return (
+    <Card title="⚡ Auto-intervenções">
+      <ul className="space-y-1 text-sm text-amber-200">
+        {items.map((it, i) => (
+          <li key={i}>• {it}</li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 export function Questions({ send }: { send: (m: Record<string, unknown>) => void }) {
   const questions = useStore((s) => s.questions);
   return (

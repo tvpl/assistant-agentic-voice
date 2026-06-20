@@ -48,8 +48,24 @@ async def lifespan(app: FastAPI):
     app.state.settings = settings
     app.state.persona = persona
     app.state.memory = MemoryStore(settings.data_dir)
-    app.state.engine = MeetingEngine(persona, settings, emit=manager.broadcast)
+    app.state.engine = MeetingEngine(
+        persona, settings, emit=manager.broadcast, memory=app.state.memory
+    )
+    app.state.engine.meeting_id = app.state.memory.start_meeting()
     app.state.capture = None  # AudioCapture, criado sob demanda
+
+    # Ingestão da base de conhecimento configurada na persona.
+    paths = (persona.knowledge_base or {}).get("paths") or []
+    if paths:
+        try:
+            from .memory.ingest import ingest_paths
+
+            chunks = ingest_paths(paths)
+            if chunks:
+                app.state.memory.add_documents(chunks, source="knowledge_base")
+        except Exception:
+            pass
+
     await app.state.engine.start_rolling_summary()
     yield
     await app.state.engine.stop_rolling_summary()
@@ -101,6 +117,12 @@ async def handle_command(engine: MeetingEngine, msg: dict[str, Any]) -> None:
         await engine.make_final_summary()
     elif cmd == "chat":
         await engine.chat(msg.get("text", ""))
+    elif cmd == "propose_speech":
+        await engine.propose_speech(msg.get("kind", "comentar"))
+    elif cmd == "authorize_speech":
+        await engine.authorize_speech(msg.get("text"))
+    elif cmd == "cancel_speech":
+        await engine.cancel_speech()
     elif cmd == "start_capture":
         await start_capture(engine)
     elif cmd == "stop_capture":
