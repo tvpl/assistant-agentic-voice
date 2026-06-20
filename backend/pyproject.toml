@@ -21,6 +21,7 @@ audio = [
     "faster-whisper>=1.0",
     "soundcard>=0.4.3",
     "sounddevice>=0.4.6",
+    "webrtcvad>=2.0.10",
 ]
 # Memória de longo prazo vetorial (Fase 2).
 memory = [

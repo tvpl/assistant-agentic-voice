@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     whisper_model: str = "small"
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
+    whisper_beam_size: int = 1          # 1 = rápido; 5 = mais preciso
+    whisper_language: str | None = None  # None = detecção automática
 
     # Servidor
     host: str = "0.0.0.0"

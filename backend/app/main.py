@@ -368,9 +368,10 @@ async def start_capture(engine: MeetingEngine) -> None:
         capture = AudioCapture(app.state.settings, transcriber)
         capture.start()
         app.state.capture = capture
+        engine._capture = capture  # habilita o gate de eco durante a fala da IA
         await engine.set_state(AIState.LISTENING)
         await manager.broadcast({"type": "capture", "active": True})
-        asyncio.create_task(capture.run(engine.add_segment))
+        asyncio.create_task(capture.run(engine.on_transcription))
     except Exception as exc:  # hardware/lib ausentes
         app.state.capture = None
         await manager.broadcast({"type": "capture", "active": False})
@@ -383,6 +384,7 @@ async def stop_capture() -> None:
     if app.state.capture is not None:
         app.state.capture.stop()
         app.state.capture = None
+        app.state.engine._capture = None
         await app.state.engine.set_state(AIState.IDLE)
     await manager.broadcast({"type": "capture", "active": False})
 

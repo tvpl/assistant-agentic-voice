@@ -51,6 +51,7 @@ class MeetingEngine:
         self.meeting_id: int | None = None
         self.pending_speech: dict[str, str] | None = None
         self._summary_task: asyncio.Task | None = None
+        self._capture = None  # AudioCapture, p/ gate de eco durante a fala da IA
         # Serializa operações que mudam o estado da IA (evita corrida entre o
         # resumo rotativo e pedidos manuais do painel).
         self._lock = asyncio.Lock()
@@ -97,6 +98,15 @@ class MeetingEngine:
         await self.emit(
             {"type": "transcript", "speaker": speaker, "text": text, "ts": seg.ts}
         )
+
+    async def on_transcription(self, speaker: str, text: str, is_final: bool = True) -> None:
+        """Callback da captura: parcial (interino) ou final (persistido)."""
+        if is_final:
+            await self.add_segment(speaker, text)
+        else:
+            t = text.strip()
+            if t:
+                await self.emit({"type": "transcript_partial", "speaker": speaker, "text": t})
 
     def load_transcript(self, segments: list[dict[str, Any]]) -> None:
         """Recarrega a transcrição persistida (ao retomar uma reunião)."""
@@ -334,11 +344,17 @@ class MeetingEngine:
         async with self._lock:
             await self.set_state(AIState.SPEAKING)
             await self.emit({"type": "speaking", "text": say})
+            # Gate de eco: silencia o microfone enquanto a IA fala.
+            if self._capture is not None:
+                self._capture.mute_mic()
             try:
                 await asyncio.get_running_loop().run_in_executor(None, self._speak_sync, say)
             except Exception as exc:
                 logger.exception("Falha na síntese de voz (TTS)")
                 await self.emit({"type": "error", "message": f"Falha na fala (TTS): {exc}"})
+            finally:
+                if self._capture is not None:
+                    self._capture.unmute_mic()
             # Registra a fala da IA também na transcrição.
             await self.add_segment(self.persona.name, say)
             await self.set_state(AIState.LISTENING)

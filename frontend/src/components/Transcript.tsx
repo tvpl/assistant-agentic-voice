@@ -5,13 +5,14 @@ import { useStore } from "../store";
 /** Transcrição ao vivo + entrada manual (útil para testar sem áudio). */
 export function Transcript({ send }: { send: (m: Record<string, unknown>) => void }) {
   const transcript = useStore((s) => s.transcript);
+  const partial = useStore((s) => s.partial);
   const bottomRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const [speaker, setSpeaker] = useState("Participantes");
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [transcript.length]);
+  }, [transcript.length, partial]);
 
   const submit = () => {
     if (!text.trim()) return;
@@ -49,6 +50,20 @@ export function Transcript({ send }: { send: (m: Record<string, unknown>) => voi
             <span className="text-gray-200">{l.text}</span>
           </p>
         ))}
+        {partial && (
+          <p className="mb-1.5 italic opacity-70">
+            <span
+              className={
+                partial.speaker === "Você"
+                  ? "font-semibold text-sky-300"
+                  : "font-semibold text-emerald-300"
+              }
+            >
+              {partial.speaker}:
+            </span>{" "}
+            <span className="text-gray-300">{partial.text}…</span>
+          </p>
+        )}
         <div ref={bottomRef} />
       </div>
       <div className="mt-2 flex gap-2">

@@ -86,6 +86,7 @@ export type ServerEvent =
   | { type: "mode"; mode: Mode }
   | { type: "state"; state: AIState }
   | { type: "transcript"; speaker: string; text: string; ts: number }
+  | { type: "transcript_partial"; speaker: string; text: string }
   | { type: "transcript_history"; segments: TranscriptLine[] }
   | { type: "summary"; window_minutes: number | null; data: SummaryData }
   | { type: "final_summary"; data: FinalSummaryData }

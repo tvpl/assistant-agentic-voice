@@ -39,9 +39,9 @@ class WhisperTranscriber:
         model = self._ensure_model()
         segments, _ = model.transcribe(
             audio,
-            language=language,
+            language=language or self.settings.whisper_language,
             vad_filter=True,
-            beam_size=1,
+            beam_size=self.settings.whisper_beam_size,
         )
         return " ".join(seg.text.strip() for seg in segments).strip()
 

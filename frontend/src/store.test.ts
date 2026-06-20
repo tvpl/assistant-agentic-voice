@@ -13,6 +13,7 @@ const reset = () =>
     pendingKind: null,
     meetingId: null,
     transcript: [],
+    partial: null,
     summaries: [],
     questions: [],
     insights: null,
@@ -39,6 +40,14 @@ describe("store.applyEvent", () => {
     const t = useStore.getState().transcript;
     expect(t).toHaveLength(300);
     expect(t[t.length - 1].text).toBe("l309");
+  });
+
+  it("transcript_partial mostra linha ao vivo e o final a substitui", () => {
+    apply({ type: "transcript_partial", speaker: "Você", text: "olá pess" });
+    expect(useStore.getState().partial?.text).toBe("olá pess");
+    apply({ type: "transcript", speaker: "Você", text: "olá pessoal", ts: 1 });
+    expect(useStore.getState().partial).toBeNull();
+    expect(useStore.getState().transcript).toHaveLength(1);
   });
 
   it("transcript_history substitui a transcrição local", () => {

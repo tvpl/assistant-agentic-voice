@@ -27,6 +27,7 @@ interface AppState {
   pendingKind: string | null; // qual ação do painel está aguardando resposta
   meetingId: number | null;
   transcript: TranscriptLine[];
+  partial: { speaker: string; text: string } | null; // transcrição ao vivo
   summaries: { window: number | null; data: SummaryData }[];
   questions: QuestionItem[];
   insights: InsightsData | null;
@@ -88,6 +89,7 @@ export const useStore = create<AppState>()(
   pendingKind: null,
   meetingId: null,
   transcript: [],
+  partial: null,
   summaries: [],
   questions: [],
   insights: null,
@@ -136,11 +138,15 @@ export const useStore = create<AppState>()(
           }
           case "transcript":
             return {
+              // Um trecho final encerra a linha "ao vivo".
+              partial: null,
               transcript: [
                 ...s.transcript,
                 { speaker: ev.speaker, text: ev.text, ts: ev.ts },
               ].slice(-300),
             };
+          case "transcript_partial":
+            return { partial: { speaker: ev.speaker, text: ev.text } };
           case "transcript_history":
             // Backend é a fonte de verdade da transcrição: substitui a local.
             return { transcript: ev.segments.slice(-300) };
