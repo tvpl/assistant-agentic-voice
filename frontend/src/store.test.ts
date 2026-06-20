@@ -25,6 +25,7 @@ const reset = () =>
     sentimentHistory: [],
     score: null,
     coaching: null,
+    actionItems: [],
     capturing: false,
     error: null,
     toast: null,

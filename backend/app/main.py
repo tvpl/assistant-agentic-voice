@@ -354,6 +354,8 @@ async def handle_command(engine: MeetingEngine, msg: dict[str, Any]) -> None:
         await engine.make_score()
     elif cmd == "request_coaching":
         await engine.make_coaching()
+    elif cmd == "request_action_items":
+        await engine.make_action_items()
     elif cmd == "chat":
         await engine.chat(msg.get("text", ""))
     elif cmd == "propose_speech":

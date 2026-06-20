@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
@@ -53,6 +54,8 @@ class MeetingEngine:
         self._summary_task: asyncio.Task | None = None
         self._capture = None  # AudioCapture, p/ gate de eco durante a fala da IA
         self._budget_warned = False
+        self.action_items: list[dict[str, Any]] = []
+        self._seen_actions: set[str] = set()
         # Serializa operações que mudam o estado da IA (evita corrida entre o
         # resumo rotativo e pedidos manuais do painel).
         self._lock = asyncio.Lock()
@@ -202,8 +205,46 @@ class MeetingEngine:
         async with self._lock:
             await self.set_state(AIState.PROCESSING)
             data = await tools.identify_risks(self.llm, self.system, text)
+            # Citação: liga cada risco ao trecho da transcrição que o originou.
+            for r in data.get("riscos") or []:
+                if isinstance(r, dict) and r.get("ts") is None:
+                    r["ts"] = self._best_segment_ts(r.get("item", ""))
             self._save("insight", data)
             await self.emit({"type": "insights", "data": data})
+            await self.set_state(AIState.LISTENING)
+
+    def _best_segment_ts(self, text: str) -> float | None:
+        """Acha o timestamp do trecho da transcrição com mais palavras em comum."""
+        words = set(re.findall(r"\w+", (text or "").lower()))
+        if not words:
+            return None
+        best, best_ts = 0, None
+        for s in self.transcript:
+            overlap = len(words & set(re.findall(r"\w+", s.text.lower())))
+            if overlap > best:
+                best, best_ts = overlap, s.ts
+        return best_ts
+
+    async def make_action_items(self) -> None:
+        """Extrai action items, deduplica e emite a lista acumulada da reunião."""
+        text = self._transcript_text()
+        if not text.strip():
+            return
+        async with self._lock:
+            await self.set_state(AIState.PROCESSING)
+            data = await tools.extract_action_items(self.llm, self.system, text)
+            added = False
+            for a in data.get("acoes") or []:
+                key = (a.get("acao") or "").strip().lower()
+                if key and key not in self._seen_actions:
+                    self._seen_actions.add(key)
+                    self.action_items.append(a)
+                    added = True
+            if added:
+                self._save("action_items", {"acoes": self.action_items})
+                await self.emit(
+                    {"type": "action_items", "data": {"acoes": self.action_items}}
+                )
             await self.set_state(AIState.LISTENING)
 
     async def make_final_summary(self) -> None:
@@ -414,6 +455,7 @@ class MeetingEngine:
                     if self.mode in (Mode.COPILOT, Mode.AUTO):
                         await self.make_risks()
                         await self.analyze_sentiment()
+                        await self.make_action_items()
                     # No modo auto, avalia se deve emitir um alerta proativo.
                     if self.mode == Mode.AUTO:
                         await self.check_intervention()

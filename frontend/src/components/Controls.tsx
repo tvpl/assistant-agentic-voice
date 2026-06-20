@@ -7,6 +7,7 @@ import {
   Gauge,
   GraduationCap,
   HelpCircle,
+  ListChecks,
   Mic,
   Smile,
   Square,
@@ -133,6 +134,14 @@ export function Controls({ send }: { send: (m: Record<string, unknown>) => void 
         onClick={() => run("request_coaching")}
       >
         Coaching
+      </Button>
+      <Button
+        icon={<ListChecks size={15} />}
+        loading={loading("request_action_items")}
+        disabled={busy}
+        onClick={() => run("request_action_items")}
+      >
+        Action items
       </Button>
       <Button
         icon={<ClipboardList size={15} />}

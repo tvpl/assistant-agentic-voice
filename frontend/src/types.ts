@@ -21,10 +21,16 @@ export interface QuestionItem {
 }
 
 export interface InsightsData {
-  riscos?: { item: string; severidade?: string }[];
+  riscos?: { item: string; severidade?: string; ts?: number | null }[];
   contradicoes?: string[];
   oportunidades?: string[];
   informacoes_faltantes?: string[];
+}
+
+export interface ActionItem {
+  acao: string;
+  responsavel?: string | null;
+  prazo?: string | null;
 }
 
 export interface ChatLine {
@@ -100,6 +106,7 @@ export type ServerEvent =
   | { type: "sentiment"; data: SentimentData }
   | { type: "score"; data: ScoreData }
   | { type: "coaching"; data: CoachingData }
+  | { type: "action_items"; data: { acoes: ActionItem[] } }
   | { type: "capture"; active: boolean }
   | { type: "saved"; kind: string }
   | { type: "budget_warning"; cost_usd: number; budget_usd: number }

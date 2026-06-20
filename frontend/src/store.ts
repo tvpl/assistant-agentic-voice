@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type {
+  ActionItem,
   AIState,
   ChatLine,
   CoachingData,
@@ -39,6 +40,7 @@ interface AppState {
   sentimentHistory: SentimentData[];
   score: ScoreData | null;
   coaching: CoachingData | null;
+  actionItems: ActionItem[];
   capturing: boolean;
   error: string | null;
   toast: string | null;
@@ -105,6 +107,7 @@ export const useStore = create<AppState>()(
   sentimentHistory: [],
   score: null,
   coaching: null,
+  actionItems: [],
   capturing: false,
   error: null,
   toast: null,
@@ -195,6 +198,8 @@ export const useStore = create<AppState>()(
             return { score: ev.data };
           case "coaching":
             return { coaching: ev.data };
+          case "action_items":
+            return { actionItems: ev.data.acoes ?? [] };
           case "capture":
             return { capturing: ev.active };
           case "saved":
@@ -231,6 +236,7 @@ export const useStore = create<AppState>()(
         sentimentHistory: s.sentimentHistory,
         score: s.score,
         coaching: s.coaching,
+        actionItems: s.actionItems,
         apiKey: s.apiKey,
         consent: s.consent,
       }),

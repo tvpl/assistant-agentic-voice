@@ -1,4 +1,5 @@
 import {
+  CheckSquare,
   ClipboardList,
   FileText,
   HelpCircle,
@@ -7,6 +8,14 @@ import {
 } from "lucide-react";
 import { useStore } from "../store";
 import { Badge, Card } from "./ui";
+
+function fmtTs(ts?: number | null): string | null {
+  if (!ts) return null;
+  return new Date(ts * 1000).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 function List({ items, empty }: { items?: string[]; empty: string }) {
   if (!items || items.length === 0) return <p className="text-sm text-gray-400">{empty}</p>;
@@ -73,16 +82,22 @@ export function Insights() {
               <p className="text-sm text-gray-400">Nenhum risco.</p>
             ) : (
               <ul className="space-y-1 text-sm text-gray-200">
-                {insights.riscos.map((r, i) => (
-                  <li key={i} className="flex items-start gap-1.5">
-                    {r.severidade && (
-                      <Badge tone={SEV_TONE[r.severidade.toLowerCase()] ?? "neutral"}>
-                        {r.severidade}
-                      </Badge>
-                    )}
-                    <span>{r.item}</span>
-                  </li>
-                ))}
+                {insights.riscos.map((r, i) => {
+                  const t = fmtTs(r.ts);
+                  return (
+                    <li key={i} className="flex items-start gap-1.5">
+                      {r.severidade && (
+                        <Badge tone={SEV_TONE[r.severidade.toLowerCase()] ?? "neutral"}>
+                          {r.severidade}
+                        </Badge>
+                      )}
+                      <span>
+                        {r.item}
+                        {t && <span className="ml-1 text-xs text-gray-500">↳ {t}</span>}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
@@ -153,6 +168,34 @@ export function Interventions() {
           <li key={i}>• {it}</li>
         ))}
       </ul>
+    </Card>
+  );
+}
+
+export function ActionItems() {
+  const items = useStore((s) => s.actionItems);
+  return (
+    <Card icon={<CheckSquare size={14} />} title="Action items">
+      {items.length === 0 ? (
+        <p className="text-sm text-gray-400">Nenhuma ação detectada ainda.</p>
+      ) : (
+        <ul className="space-y-1.5 text-sm">
+          {items.map((a, i) => (
+            <li key={i} className="flex items-start gap-1.5">
+              <CheckSquare size={14} className="mt-0.5 shrink-0 text-emerald-400" />
+              <span>
+                {a.acao}
+                {(a.responsavel || a.prazo) && (
+                  <span className="ml-1 text-xs text-gray-400">
+                    {a.responsavel ? `· ${a.responsavel}` : ""}
+                    {a.prazo ? ` · ${a.prazo}` : ""}
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </Card>
   );
 }

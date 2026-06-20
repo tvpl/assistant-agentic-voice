@@ -5,6 +5,7 @@ import { ModeSelector } from "./components/ModeSelector";
 import { Controls } from "./components/Controls";
 import { Transcript } from "./components/Transcript";
 import {
+  ActionItems,
   FinalSummary,
   Insights,
   Interventions,
@@ -148,6 +149,7 @@ export default function App() {
               <Summary />
               <Interventions />
               <Insights />
+              <ActionItems />
               <ScorePanel />
               <Questions send={send} />
               <CoachingPanel />
