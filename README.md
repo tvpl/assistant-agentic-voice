@@ -108,6 +108,14 @@ Para dar conhecimento próprio à IA, liste arquivos (PDF/MD/TXT) em `knowledge_
    a IA redige a fala → você **revisa/edita** → **Autorizar e falar**. Sem modelo/dispositivo,
    a fala é gravada como WAV em `backend/data/` (dry-run), útil para testar.
 
+## Análise e dashboard executivo (Fase 4)
+
+Na **Reunião ao vivo**, além de resumos e perguntas, a IA produz **sentimento/clima**, **score de
+qualidade** (clareza, decisões, foco, participação, próximos passos) e **coaching** de
+apresentação — sob demanda nos botões e automaticamente no resumo rotativo. A aba **Dashboard
+executivo** agrega o histórico entre reuniões (da memória): média de scores, tendência de
+sentimento, decisões, temas recorrentes e lista de reuniões — via `GET /api/dashboard`.
+
 ## Roadmap
 
 - **Fase 1:** captura → transcrição → painel, resumos rotativos, perguntas, riscos,
@@ -115,7 +123,8 @@ Para dar conhecimento próprio à IA, liste arquivos (PDF/MD/TXT) em `knowledge_
 - **Fase 2:** memória de longo prazo (SQLite + vetorial), ingestão de PDFs/notas, resumo
   final/ata, auto-intervenção em texto. ✅
 - **Fase 3:** voz (Piper TTS) + cabo de áudio virtual, fluxo "propor → autorizar → falar". ✅
-- **Fase 4:** análise de sentimento, score da reunião, dashboard executivo.
+- **Fase 4:** análise de sentimento, score de qualidade, coaching/participação e **dashboard
+  executivo** (histórico entre reuniões: decisões, temas recorrentes, tendências). ✅
 
 ## Testes
 

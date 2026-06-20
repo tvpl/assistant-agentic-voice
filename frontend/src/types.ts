@@ -47,6 +47,40 @@ export interface SpeechProposal {
   kind: string;
 }
 
+export interface SentimentData {
+  clima?: string;
+  score?: number;
+  resumo?: string;
+  por_falante?: { falante: string; clima: string }[];
+  tensoes?: string[];
+}
+
+export interface ScoreData {
+  nota_geral?: number;
+  dimensoes?: Record<string, number>;
+  justificativa?: string;
+  melhorias?: string[];
+}
+
+export interface CoachingData {
+  apresentacao?: {
+    ritmo?: string;
+    clareza?: string;
+    pontos_fortes?: string[];
+    a_melhorar?: string[];
+  };
+  participantes?: { nome: string; observacao: string }[];
+}
+
+export interface DashboardData {
+  meetings: { id: number; started_at: number; title: string | null }[];
+  avg_score: number | null;
+  scores: number[];
+  sentiment_trend: { score: number; clima: string; ts: number }[];
+  decisions: string[];
+  recurring_themes: { tema: string; count: number }[];
+}
+
 // Eventos vindos do backend pelo WebSocket.
 export type ServerEvent =
   | { type: "mode"; mode: Mode }
@@ -61,5 +95,8 @@ export type ServerEvent =
   | { type: "speech_proposal"; text: string; kind: string }
   | { type: "speaking"; text: string }
   | { type: "speech_cancelled" }
+  | { type: "sentiment"; data: SentimentData }
+  | { type: "score"; data: ScoreData }
+  | { type: "coaching"; data: CoachingData }
   | { type: "saved"; kind: string }
   | { type: "error"; message: string };

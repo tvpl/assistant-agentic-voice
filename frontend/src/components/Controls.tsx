@@ -37,6 +37,24 @@ export function Controls({ send }: { send: (m: Record<string, unknown>) => void 
         Riscos & oportunidades
       </button>
       <button
+        onClick={() => send({ command: "request_sentiment" })}
+        className="rounded-lg bg-gray-800 px-3 py-1.5 text-sm hover:bg-gray-700"
+      >
+        Sentimento
+      </button>
+      <button
+        onClick={() => send({ command: "request_score" })}
+        className="rounded-lg bg-gray-800 px-3 py-1.5 text-sm hover:bg-gray-700"
+      >
+        Score
+      </button>
+      <button
+        onClick={() => send({ command: "request_coaching" })}
+        className="rounded-lg bg-gray-800 px-3 py-1.5 text-sm hover:bg-gray-700"
+      >
+        Coaching
+      </button>
+      <button
         onClick={() => send({ command: "final_summary" })}
         className="rounded-lg bg-gray-800 px-3 py-1.5 text-sm hover:bg-gray-700"
       >

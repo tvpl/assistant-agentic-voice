@@ -98,6 +98,57 @@ async def persona_info() -> dict[str, Any]:
     return get_persona().model_dump()
 
 
+@app.get("/api/dashboard")
+async def dashboard() -> dict[str, Any]:
+    """Visão executiva agregando o histórico de reuniões da memória."""
+    mem: MemoryStore = app.state.memory
+    meetings = mem.list_meetings(limit=20)
+
+    # Scores (de notas "score" e "final").
+    score_notes = mem.aggregate_notes(["score", "final"], limit=200)
+    scores: list[int] = []
+    for n in score_notes:
+        p = n["payload"]
+        nota = p.get("nota_geral")
+        if nota is None and isinstance(p.get("score"), dict):
+            nota = p["score"].get("nota_geral")
+        if isinstance(nota, (int, float)):
+            scores.append(int(nota))
+    avg_score = round(sum(scores) / len(scores)) if scores else None
+
+    # Tendência de sentimento.
+    sent_notes = mem.aggregate_notes(["sentiment"], limit=50)
+    sentiment_trend = [
+        {"score": n["payload"].get("score"), "clima": n["payload"].get("clima"),
+         "ts": n["created_at"]}
+        for n in sent_notes
+        if isinstance(n["payload"].get("score"), (int, float))
+    ]
+
+    # Decisões e temas recorrentes (de resumos e atas).
+    sum_notes = mem.aggregate_notes(["summary", "final"], limit=200)
+    decisions: list[str] = []
+    theme_counts: dict[str, int] = {}
+    for n in sum_notes:
+        p = n["payload"]
+        for d in p.get("decisoes", []) or []:
+            if isinstance(d, str):
+                decisions.append(d)
+        for t in p.get("temas", []) or []:
+            if isinstance(t, str):
+                theme_counts[t.lower()] = theme_counts.get(t.lower(), 0) + 1
+    themes = sorted(theme_counts.items(), key=lambda kv: kv[1], reverse=True)[:10]
+
+    return {
+        "meetings": meetings,
+        "avg_score": avg_score,
+        "scores": scores[:30],
+        "sentiment_trend": sentiment_trend,
+        "decisions": decisions[:20],
+        "recurring_themes": [{"tema": t, "count": c} for t, c in themes],
+    }
+
+
 async def handle_command(engine: MeetingEngine, msg: dict[str, Any]) -> None:
     """Processa um comando vindo do painel."""
     cmd = msg.get("command")
@@ -115,6 +166,12 @@ async def handle_command(engine: MeetingEngine, msg: dict[str, Any]) -> None:
         await engine.make_risks()
     elif cmd == "final_summary":
         await engine.make_final_summary()
+    elif cmd == "request_sentiment":
+        await engine.analyze_sentiment()
+    elif cmd == "request_score":
+        await engine.make_score()
+    elif cmd == "request_coaching":
+        await engine.make_coaching()
     elif cmd == "chat":
         await engine.chat(msg.get("text", ""))
     elif cmd == "propose_speech":

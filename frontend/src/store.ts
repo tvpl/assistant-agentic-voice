@@ -2,10 +2,13 @@ import { create } from "zustand";
 import type {
   AIState,
   ChatLine,
+  CoachingData,
   FinalSummaryData,
   InsightsData,
   Mode,
   QuestionItem,
+  ScoreData,
+  SentimentData,
   ServerEvent,
   SpeechProposal,
   SummaryData,
@@ -24,6 +27,10 @@ interface AppState {
   chat: ChatLine[];
   interventions: string[];
   proposal: SpeechProposal | null;
+  sentiment: SentimentData | null;
+  sentimentHistory: SentimentData[];
+  score: ScoreData | null;
+  coaching: CoachingData | null;
   error: string | null;
 
   setConnected: (v: boolean) => void;
@@ -44,6 +51,10 @@ export const useStore = create<AppState>((set) => ({
   chat: [],
   interventions: [],
   proposal: null,
+  sentiment: null,
+  sentimentHistory: [],
+  score: null,
+  coaching: null,
   error: null,
 
   setConnected: (v) => set({ connected: v }),
@@ -92,6 +103,15 @@ export const useStore = create<AppState>((set) => ({
           return { proposal: null };
         case "speaking":
           return { proposal: null };
+        case "sentiment":
+          return {
+            sentiment: ev.data,
+            sentimentHistory: [...s.sentimentHistory, ev.data].slice(-30),
+          };
+        case "score":
+          return { score: ev.data };
+        case "coaching":
+          return { coaching: ev.data };
         case "error":
           return { error: ev.message };
         default:

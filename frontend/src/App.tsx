@@ -10,15 +10,20 @@ import {
   Questions,
   Summary,
 } from "./components/Panels";
+import { CoachingPanel, ScorePanel, SentimentBar } from "./components/Analysis";
+import { Dashboard } from "./components/Dashboard";
 import { Chat } from "./components/Chat";
 import { VoicePanel } from "./components/VoicePanel";
 import { useMeetingSocket } from "./ws";
 import { useStore } from "./store";
 
+type Tab = "live" | "dashboard";
+
 export default function App() {
   const { send } = useMeetingSocket();
   const error = useStore((s) => s.error);
   const [aiName, setAiName] = useState("AI Meeting Agent");
+  const [tab, setTab] = useState<Tab>("live");
 
   useEffect(() => {
     fetch("/api/health")
@@ -31,35 +36,62 @@ export default function App() {
     <div className="flex h-screen flex-col">
       <StatusBar aiName={aiName} />
 
-      <div className="flex items-center justify-between gap-4 border-b border-gray-800 px-5 py-2.5">
-        <ModeSelector send={send} />
-        <Controls send={send} />
+      <div className="flex gap-1 border-b border-gray-800 px-5 pt-2">
+        {(["live", "dashboard"] as Tab[]).map((t) => (
+          <button
+            key={t}
+            onClick={() => setTab(t)}
+            className={`rounded-t-lg px-4 py-1.5 text-sm ${
+              tab === t
+                ? "bg-gray-800 text-white"
+                : "text-gray-400 hover:text-gray-200"
+            }`}
+          >
+            {t === "live" ? "Reunião ao vivo" : "Dashboard executivo"}
+          </button>
+        ))}
       </div>
 
-      {error && (
-        <div className="bg-red-950 px-5 py-1.5 text-sm text-red-300">⚠ {error}</div>
-      )}
-
-      <main className="grid flex-1 grid-cols-1 gap-4 overflow-hidden p-4 lg:grid-cols-3">
-        <section className="flex flex-col overflow-hidden lg:col-span-1">
-          <Transcript send={send} />
-        </section>
-
-        <section className="space-y-4 overflow-y-auto lg:col-span-1">
-          <Summary />
-          <Interventions />
-          <Insights />
-          <Questions send={send} />
-          <FinalSummary />
-        </section>
-
-        <section className="space-y-4 overflow-y-auto lg:col-span-1">
-          <VoicePanel send={send} />
-          <div className="h-[60vh]">
-            <Chat send={send} />
+      {tab === "dashboard" ? (
+        <main className="flex-1 overflow-y-auto">
+          <Dashboard />
+        </main>
+      ) : (
+        <>
+          <div className="flex items-center justify-between gap-4 border-b border-gray-800 px-5 py-2.5">
+            <ModeSelector send={send} />
+            <Controls send={send} />
           </div>
-        </section>
-      </main>
+
+          {error && (
+            <div className="bg-red-950 px-5 py-1.5 text-sm text-red-300">⚠ {error}</div>
+          )}
+
+          <main className="grid flex-1 grid-cols-1 gap-4 overflow-hidden p-4 lg:grid-cols-3">
+            <section className="flex flex-col overflow-hidden lg:col-span-1">
+              <Transcript send={send} />
+            </section>
+
+            <section className="space-y-4 overflow-y-auto lg:col-span-1">
+              <SentimentBar />
+              <Summary />
+              <Interventions />
+              <Insights />
+              <ScorePanel />
+              <Questions send={send} />
+              <CoachingPanel />
+              <FinalSummary />
+            </section>
+
+            <section className="space-y-4 overflow-y-auto lg:col-span-1">
+              <VoicePanel send={send} />
+              <div className="h-[60vh]">
+                <Chat send={send} />
+              </div>
+            </section>
+          </main>
+        </>
+      )}
     </div>
   );
 }

@@ -154,11 +154,49 @@ class MeetingEngine:
             return
         await self.set_state(AIState.PROCESSING)
         data = await tools.final_summary(self.llm, self.system, text)
+        # Anexa o score de qualidade à ata.
+        try:
+            data["score"] = await tools.meeting_score(self.llm, self.system, text)
+        except Exception:
+            pass
         self._save("final", data)
         # Indexa a ata na memória de longo prazo para consultas futuras.
         if self.memory and isinstance(data.get("resumo_executivo"), str):
             self.memory.add_documents([data["resumo_executivo"]], source="ata")
         await self.emit({"type": "final_summary", "data": data})
+        await self.set_state(AIState.LISTENING)
+
+    # --- análise avançada (Fase 4) ---------------------------------------
+    async def analyze_sentiment(self) -> dict[str, Any]:
+        text = self._transcript_text(last_minutes=10)
+        if not text.strip():
+            return {}
+        await self.set_state(AIState.PROCESSING)
+        data = await tools.analyze_sentiment(self.llm, self.system, text)
+        self._save("sentiment", data)
+        await self.emit({"type": "sentiment", "data": data})
+        await self.set_state(AIState.LISTENING)
+        return data
+
+    async def make_score(self) -> dict[str, Any]:
+        text = self._transcript_text()
+        if not text.strip():
+            return {}
+        await self.set_state(AIState.PROCESSING)
+        data = await tools.meeting_score(self.llm, self.system, text)
+        self._save("score", data)
+        await self.emit({"type": "score", "data": data})
+        await self.set_state(AIState.LISTENING)
+        return data
+
+    async def make_coaching(self) -> None:
+        text = self._transcript_text()
+        if not text.strip():
+            return
+        await self.set_state(AIState.PROCESSING)
+        data = await tools.coaching_feedback(self.llm, self.system, text)
+        self._save("coaching", data)
+        await self.emit({"type": "coaching", "data": data})
         await self.set_state(AIState.LISTENING)
 
     async def chat(self, user_message: str) -> str:
@@ -277,9 +315,10 @@ class MeetingEngine:
                 await asyncio.sleep(interval * 60)
                 if self.has_content(last_minutes=interval):
                     await self.make_summary(last_minutes=interval)
-                    # No modo copiloto/auto, também levanta riscos automaticamente.
+                    # No modo copiloto/auto, também levanta riscos e atualiza o clima.
                     if self.mode in (Mode.COPILOT, Mode.AUTO):
                         await self.make_risks()
+                        await self.analyze_sentiment()
                     # No modo auto, avalia se deve emitir um alerta proativo.
                     if self.mode == Mode.AUTO:
                         await self.check_intervention()

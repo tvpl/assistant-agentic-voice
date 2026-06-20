@@ -94,3 +94,66 @@ Responda em JSON com as chaves:
 - "pendencias": lista de strings
 """
     return await llm.generate_json(system, prompt)
+
+
+async def analyze_sentiment(
+    llm: LLMProvider, system: str, transcript: str
+) -> dict[str, Any]:
+    """Sentimento / clima da conversa."""
+    prompt = f"""Analise o CLIMA e o sentimento da conversa na transcrição abaixo.
+
+TRANSCRIÇÃO:
+\"\"\"
+{transcript}
+\"\"\"
+
+Responda em JSON com as chaves:
+- "clima": um de "positivo" | "neutro" | "tenso" | "negativo"
+- "score": número de 0 a 1 (0 = muito negativo, 1 = muito positivo)
+- "resumo": frase curta explicando o clima
+- "por_falante": lista de objetos {{"falante": string, "clima": string}}
+- "tensoes": lista de strings (momentos de tensão/desacordo, se houver)
+"""
+    return await llm.generate_json(system, prompt)
+
+
+async def meeting_score(
+    llm: LLMProvider, system: str, transcript: str
+) -> dict[str, Any]:
+    """Score de qualidade da reunião por dimensões."""
+    prompt = f"""Avalie a QUALIDADE da reunião a partir da transcrição abaixo, de forma
+crítica e construtiva.
+
+TRANSCRIÇÃO:
+\"\"\"
+{transcript}
+\"\"\"
+
+Responda em JSON com as chaves:
+- "nota_geral": inteiro de 0 a 100
+- "dimensoes": objeto com inteiros 0..100 nas chaves
+  {{"clareza", "decisoes", "foco", "participacao", "proximos_passos"}}
+- "justificativa": frase curta
+- "melhorias": lista de strings (o que faria a reunião ser melhor)
+"""
+    return await llm.generate_json(system, prompt)
+
+
+async def coaching_feedback(
+    llm: LLMProvider, system: str, transcript: str
+) -> dict[str, Any]:
+    """Feedback de apresentação e avaliação leve de participação."""
+    prompt = f"""Com base na transcrição abaixo, dê um feedback de coaching de comunicação
+para quem está apresentando e uma avaliação leve da participação.
+
+TRANSCRIÇÃO:
+\"\"\"
+{transcript}
+\"\"\"
+
+Responda em JSON com as chaves:
+- "apresentacao": objeto {{"ritmo": string, "clareza": string,
+  "pontos_fortes": [string], "a_melhorar": [string]}}
+- "participantes": lista de objetos {{"nome": string, "observacao": string}}
+"""
+    return await llm.generate_json(system, prompt)

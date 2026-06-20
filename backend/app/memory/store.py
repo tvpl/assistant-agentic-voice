@@ -76,6 +76,25 @@ class MemoryStore:
             {"kind": k, "payload": json.loads(p), "created_at": c} for k, p, c in rows
         ]
 
+    def list_meetings(self, limit: int = 20) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT id, started_at, title FROM meetings ORDER BY started_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [{"id": i, "started_at": s, "title": t} for i, s, t in rows]
+
+    def aggregate_notes(self, kinds: list[str], limit: int = 200) -> list[dict[str, Any]]:
+        """Devolve notas de longo prazo de certos tipos (para o dashboard)."""
+        placeholders = ",".join("?" for _ in kinds)
+        rows = self._conn.execute(
+            f"SELECT kind, payload, created_at FROM notes WHERE kind IN ({placeholders}) "
+            "ORDER BY created_at DESC LIMIT ?",
+            (*kinds, limit),
+        ).fetchall()
+        return [
+            {"kind": k, "payload": json.loads(p), "created_at": c} for k, p, c in rows
+        ]
+
     # --- base de conhecimento / recuperação semântica ---------------------
     def add_documents(self, texts: list[str], source: str | None = None) -> int:
         """Indexa trechos de texto (base de conhecimento, atas) para recuperação."""
