@@ -1,0 +1,61 @@
+"""Provedor OpenAI (GPT)."""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from ..config import Persona, Settings
+from .base import LLMProvider, LLMResponse, Message, ToolCall, ToolSpec
+
+
+class OpenAIProvider(LLMProvider):
+    def __init__(self, persona: Persona, settings: Settings) -> None:
+        super().__init__(persona, settings)
+        if not settings.openai_api_key:
+            raise RuntimeError(
+                "OPENAI_API_KEY não configurada. Defina no .env ou use LLM_PROVIDER=anthropic."
+            )
+        from openai import AsyncOpenAI
+
+        self._client = AsyncOpenAI(api_key=settings.openai_api_key)
+
+    async def complete(
+        self,
+        system: str,
+        messages: list[Message],
+        tools: list[ToolSpec] | None = None,
+    ) -> LLMResponse:
+        oai_messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
+        oai_messages += [{"role": m.role, "content": m.content} for m in messages]
+
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": self.max_tokens,
+            "temperature": self.temperature,
+            "messages": oai_messages,
+        }
+        if tools:
+            kwargs["tools"] = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": t.name,
+                        "description": t.description,
+                        "parameters": t.input_schema,
+                    },
+                }
+                for t in tools
+            ]
+
+        resp = await self._client.chat.completions.create(**kwargs)
+        choice = resp.choices[0].message
+
+        tool_calls: list[ToolCall] = []
+        for tc in choice.tool_calls or []:
+            try:
+                args = json.loads(tc.function.arguments or "{}")
+            except json.JSONDecodeError:
+                args = {}
+            tool_calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=args))
+
+        return LLMResponse(text=choice.content or "", tool_calls=tool_calls)
