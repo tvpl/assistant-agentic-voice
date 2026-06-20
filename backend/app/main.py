@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from pydantic import BaseModel
 
 from .agent.engine import MeetingEngine
 from .config import get_persona, get_settings
@@ -328,7 +329,55 @@ async def dashboard() -> dict[str, Any]:
         "sentiment_trend": sentiment_trend,
         "decisions": decisions[:20],
         "recurring_themes": [{"tema": t, "count": c} for t, c in themes],
+        "llm": app.state.engine.usage_metrics(),
     }
+
+
+# --- base de conhecimento ---------------------------------------------------
+class KbAdd(BaseModel):
+    text: str
+    title: str | None = None
+
+
+@app.get("/api/kb")
+async def kb_list() -> dict[str, Any]:
+    return {"documents": app.state.memory.list_documents(limit=100)}
+
+
+@app.post("/api/kb")
+async def kb_add(body: KbAdd) -> dict[str, Any]:
+    from .memory.ingest import chunk
+
+    chunks = chunk(body.text)
+    added = app.state.memory.add_documents(chunks, source="manual", title=body.title)
+    return {"added": added}
+
+
+@app.delete("/api/kb/{doc_id}")
+async def kb_delete(doc_id: int) -> dict[str, Any]:
+    return {"ok": app.state.memory.delete_document(doc_id)}
+
+
+# --- ciclo de vida da reunião ----------------------------------------------
+class MeetingStart(BaseModel):
+    title: str | None = None
+
+
+@app.post("/api/meeting/start")
+async def meeting_start(body: MeetingStart) -> dict[str, Any]:
+    engine: MeetingEngine = app.state.engine
+    engine.meeting_id = app.state.memory.start_meeting(body.title)
+    engine.reset_for_new_meeting()
+    await manager.broadcast({"type": "transcript_history", "segments": []})
+    await manager.broadcast({"type": "action_items", "data": {"acoes": []}})
+    logger.info("Nova reunião iniciada: #%s", engine.meeting_id)
+    return {"meeting_id": engine.meeting_id}
+
+
+@app.post("/api/meeting/end")
+async def meeting_end() -> dict[str, Any]:
+    await app.state.engine.make_final_summary()
+    return {"ok": True, "meeting_id": app.state.engine.meeting_id}
 
 
 async def handle_command(engine: MeetingEngine, msg: dict[str, Any]) -> None:

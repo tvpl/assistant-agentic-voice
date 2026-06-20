@@ -21,7 +21,17 @@ export function ModeSelector({ send }: { send: (m: Record<string, unknown>) => v
           key={m.id}
           title={m.hint}
           aria-pressed={mode === m.id}
-          onClick={() => send({ command: "set_mode", mode: m.id })}
+          onClick={() => {
+            // Auto-intervenção pode falar/agir sozinha: confirma antes.
+            if (
+              m.id === "auto" &&
+              !window.confirm(
+                "Modo Auto-intervenção: a IA poderá intervir proativamente. Continuar?"
+              )
+            )
+              return;
+            send({ command: "set_mode", mode: m.id });
+          }}
           className={`rounded-lg border px-3 py-1.5 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
             mode === m.id
               ? "border-sky-500 bg-sky-950 text-sky-200"

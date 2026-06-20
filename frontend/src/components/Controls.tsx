@@ -5,6 +5,7 @@ import {
   Download,
   FileText,
   Gauge,
+  Eye,
   GraduationCap,
   HelpCircle,
   ListChecks,
@@ -20,7 +21,13 @@ import { Button } from "./ui";
 
 const AUDIENCES = ["apresentador", "entrevistado", "cliente", "executivo", "equipe"];
 
-export function Controls({ send }: { send: (m: Record<string, unknown>) => void }) {
+export function Controls({
+  send,
+  onShowAta,
+}: {
+  send: (m: Record<string, unknown>) => void;
+  onShowAta?: () => void;
+}) {
   // Estado da captura vem do backend (evento "capture") — sem dessincronização.
   const capturing = useStore((s) => s.capturing);
   const busy = useStore((s) => s.busy);
@@ -174,6 +181,14 @@ export function Controls({ send }: { send: (m: Record<string, unknown>) => void 
       >
         <Download size={15} /> Exportar ata
       </a>
+
+      <Button
+        icon={<Eye size={15} />}
+        disabled={meetingId == null}
+        onClick={onShowAta}
+      >
+        Ver ata
+      </Button>
 
       <Button
         icon={<Upload size={15} />}

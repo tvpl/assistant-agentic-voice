@@ -17,14 +17,17 @@ import { Dashboard } from "./components/Dashboard";
 import { Chat } from "./components/Chat";
 import { VoicePanel } from "./components/VoicePanel";
 import { ConsentBanner } from "./components/ConsentBanner";
+import { KnowledgePanel } from "./components/KnowledgePanel";
+import { AtaModal } from "./components/AtaModal";
 import { useMeetingSocket } from "./ws";
 import { useStore } from "./store";
 import { authFetch } from "./api";
 
-type Tab = "live" | "dashboard";
+type Tab = "live" | "dashboard" | "kb";
 const TABS: { id: Tab; label: string }[] = [
   { id: "live", label: "Reunião ao vivo" },
   { id: "dashboard", label: "Dashboard executivo" },
+  { id: "kb", label: "Conhecimento" },
 ];
 
 export default function App() {
@@ -38,6 +41,7 @@ export default function App() {
   const [model, setModel] = useState<{ provider: string; model: string } | null>(null);
   const [healthError, setHealthError] = useState(false);
   const [tab, setTab] = useState<Tab>("live");
+  const [ataOpen, setAtaOpen] = useState(false);
 
   const loadHealth = useCallback(() => {
     setHealthError(false);
@@ -132,11 +136,15 @@ export default function App() {
         <main className="flex-1 overflow-y-auto">
           <Dashboard />
         </main>
+      ) : tab === "kb" ? (
+        <main className="flex-1 overflow-y-auto">
+          <KnowledgePanel />
+        </main>
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-800 px-5 py-2.5">
             <ModeSelector send={send} />
-            <Controls send={send} />
+            <Controls send={send} onShowAta={() => setAtaOpen(true)} />
           </div>
 
           <main className="grid flex-1 grid-cols-1 gap-4 overflow-hidden p-4 md:grid-cols-2 lg:grid-cols-3">
@@ -165,6 +173,8 @@ export default function App() {
           </main>
         </>
       )}
+
+      {ataOpen && <AtaModal onClose={() => setAtaOpen(false)} />}
     </div>
   );
 }

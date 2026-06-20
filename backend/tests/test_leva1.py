@@ -2,7 +2,6 @@
 gatilhos de intervenção configuráveis e exportação para o Notion."""
 from __future__ import annotations
 
-import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Persona, Settings

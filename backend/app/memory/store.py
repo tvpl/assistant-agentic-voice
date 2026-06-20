@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS notes (
 CREATE TABLE IF NOT EXISTS documents (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     source TEXT,                 -- arquivo/origem do trecho
+    title TEXT,                  -- título/rótulo opcional
     text TEXT NOT NULL,
     created_at REAL NOT NULL
 );
@@ -56,7 +57,17 @@ class MemoryStore:
             self._conn = sqlite3.connect(self.path, check_same_thread=False)
             self._vector = _VectorIndex(data_dir)
         self._conn.executescript(SCHEMA)
+        self._migrate()
         self._conn.commit()
+
+    def _migrate(self) -> None:
+        """Migrações leves e idempotentes para bancos pré-existentes."""
+        try:
+            cols = {r[1] for r in self._conn.execute("PRAGMA table_info(documents)")}
+            if "title" not in cols:
+                self._conn.execute("ALTER TABLE documents ADD COLUMN title TEXT")
+        except sqlite3.OperationalError:
+            pass
 
     def start_meeting(self, title: str | None = None) -> int:
         cur = self._conn.execute(
@@ -160,22 +171,48 @@ class MemoryStore:
         ]
 
     # --- base de conhecimento / recuperação semântica ---------------------
-    def add_documents(self, texts: list[str], source: str | None = None) -> int:
-        """Indexa trechos de texto (base de conhecimento, atas) para recuperação."""
+    def add_documents(
+        self, texts: list[str], source: str | None = None, title: str | None = None
+    ) -> int:
+        """Indexa trechos de texto (base de conhecimento, atas) para recuperação.
+
+        Deduplica: trechos de texto idêntico já presentes são ignorados.
+        """
         added = 0
         for t in texts:
             t = (t or "").strip()
             if not t:
                 continue
+            exists = self._conn.execute(
+                "SELECT 1 FROM documents WHERE text=? LIMIT 1", (t,)
+            ).fetchone()
+            if exists:
+                continue
             self._conn.execute(
-                "INSERT INTO documents (source, text, created_at) VALUES (?, ?, ?)",
-                (source, t, time.time()),
+                "INSERT INTO documents (source, title, text, created_at) VALUES (?, ?, ?, ?)",
+                (source, title, t, time.time()),
             )
             self._vector.add(t)
             added += 1
         self._conn.commit()
         self._vector.flush()
         return added
+
+    def list_documents(self, limit: int = 100) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT id, source, title, substr(text, 1, 160), created_at "
+            "FROM documents ORDER BY created_at DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return [
+            {"id": i, "source": s, "title": t, "preview": p, "created_at": c}
+            for i, s, t, p, c in rows
+        ]
+
+    def delete_document(self, doc_id: int) -> bool:
+        cur = self._conn.execute("DELETE FROM documents WHERE id=?", (doc_id,))
+        self._conn.commit()
+        return cur.rowcount > 0
 
     def search(self, query: str, k: int = 4) -> list[str]:
         """Recupera os k trechos mais relevantes para a query (busca híbrida).

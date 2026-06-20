@@ -141,7 +141,28 @@ O sistema foi endurecido para uso real:
 - **CORS configurável** via `ALLOWED_ORIGINS` (libere só o painel em produção).
 - **Janelas de contexto** (chat e sentimento) configuráveis na persona
   (`chat_context_minutes`, `sentiment_window_minutes`).
-- **CI:** GitHub Actions roda `pytest`, `vitest` e o build a cada push/PR.
+- **CI:** GitHub Actions roda `ruff`, `pytest`, `eslint`, `vitest` e o build.
+
+## Captura, IA agêntica e conhecimento
+
+- **Captura melhor:** VAD (`webrtcvad`, com fallback de energia), **transcrição
+  incremental** (texto ao vivo) e **gate de eco** (mic silenciado enquanto a IA
+  fala). `WHISPER_BEAM_SIZE`/`WHISPER_LANGUAGE` configuráveis.
+- **Privacidade:** modo **efêmero** (`EPHEMERAL`, nada em disco), **auth** opcional
+  por API key, rate limiting e **alerta de custo** por reunião.
+- **IA que fecha o ciclo:** saídas validadas por schema, **action items** em tempo
+  real (com dedup) e **citações** ligando riscos ao trecho de origem.
+- **Agêntico + streaming:** chat com resposta **token a token** e botão
+  **"Analisar (agente)"** em que o modelo decide quais análises rodar.
+- **Base de conhecimento:** aba **Conhecimento** para adicionar/remover documentos
+  (`/api/kb`), busca **híbrida** e chunking consciente de sentenças.
+- **UX:** transcrição **virtualizada** com busca, **ata in-app** (modal), tema
+  escuro com foco/contraste acessíveis e persistência de sessão.
+
+> **Itens deixados para uma leva futura** (grandes ou de baixo valor agora):
+> i18n PT/EN/ES, tema claro (requer refatorar tokens de cor), migrações Alembic,
+> re-ranking por cross-encoder, agenda/pacing/templates de reunião e E2E
+> (Playwright). Ver `roadmap` abaixo.
 
 ## Roadmap
 

@@ -85,6 +85,12 @@ export interface DashboardData {
   sentiment_trend: { score: number; clima: string; ts: number }[];
   decisions: string[];
   recurring_themes: { tema: string; count: number }[];
+  llm?: {
+    calls: number;
+    total_tokens: number;
+    cost_usd: number;
+    avg_latency_s: number;
+  };
 }
 
 // Eventos vindos do backend pelo WebSocket.

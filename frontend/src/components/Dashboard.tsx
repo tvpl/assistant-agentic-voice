@@ -117,6 +117,31 @@ export function Dashboard() {
         </Card>
       </div>
 
+      {data.llm && (
+        <Card title="Uso do modelo (reunião atual)">
+          <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+            <div>
+              <p className="text-2xl font-bold text-sky-300">
+                US$ {data.llm.cost_usd.toFixed(2)}
+              </p>
+              <p className="text-xs text-gray-400">custo estimado</p>
+            </div>
+            <div>
+              <p className="text-2xl font-bold text-gray-200">{data.llm.total_tokens}</p>
+              <p className="text-xs text-gray-400">tokens</p>
+            </div>
+            <div>
+              <p className="text-2xl font-bold text-gray-200">{data.llm.calls}</p>
+              <p className="text-xs text-gray-400">chamadas</p>
+            </div>
+            <div>
+              <p className="text-2xl font-bold text-gray-200">{data.llm.avg_latency_s}s</p>
+              <p className="text-xs text-gray-400">latência média</p>
+            </div>
+          </div>
+        </Card>
+      )}
+
       <Card title="Temas recorrentes">
         {data.recurring_themes.length === 0 ? (
           <p className="text-sm text-gray-400">Nenhum tema ainda.</p>

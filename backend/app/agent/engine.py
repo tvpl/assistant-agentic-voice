@@ -78,6 +78,7 @@ class MeetingEngine:
                 "output_tokens": 0,
                 "total_tokens": 0,
                 "avg_latency_s": 0.0,
+                "cost_usd": 0.0,
             }
         return self._llm.metrics()
 
@@ -133,6 +134,14 @@ class MeetingEngine:
             TranscriptSegment(speaker=s["speaker"], text=s["text"], ts=s["ts"])
             for s in segments
         ]
+
+    def reset_for_new_meeting(self) -> None:
+        """Limpa o estado volátil ao iniciar uma nova reunião."""
+        self.transcript = []
+        self.action_items = []
+        self._seen_actions = set()
+        self._budget_warned = False
+        self.pending_speech = None
 
     def _transcript_text(self, last_minutes: float | None = None) -> str:
         segs = self.transcript

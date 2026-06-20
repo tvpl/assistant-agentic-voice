@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from app.config import Persona, Settings
-from app.llm.base import LLMResponse, Message
+from app.llm.base import LLMResponse
 
 
 @pytest.fixture
