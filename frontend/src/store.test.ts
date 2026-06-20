@@ -19,6 +19,7 @@ const reset = () =>
     insights: null,
     finalSummary: null,
     chat: [],
+    streamingText: null,
     interventions: [],
     proposal: null,
     sentiment: null,
@@ -43,6 +44,16 @@ describe("store.applyEvent", () => {
     const t = useStore.getState().transcript;
     expect(t).toHaveLength(300);
     expect(t[t.length - 1].text).toBe("l309");
+  });
+
+  it("chat streaming acumula deltas e chat_done finaliza", () => {
+    apply({ type: "chat_delta", text: "Olá" });
+    apply({ type: "chat_delta", text: ", tudo bem?" });
+    expect(useStore.getState().streamingText).toBe("Olá, tudo bem?");
+    apply({ type: "chat_done", text: "Olá, tudo bem?" });
+    expect(useStore.getState().streamingText).toBeNull();
+    const chat = useStore.getState().chat;
+    expect(chat[chat.length - 1]).toEqual({ role: "assistant", text: "Olá, tudo bem?" });
   });
 
   it("transcript_partial mostra linha ao vivo e o final a substitui", () => {

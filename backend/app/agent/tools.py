@@ -8,8 +8,26 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..llm.base import LLMProvider
+from ..llm.base import LLMProvider, ToolSpec
 from . import schemas
+
+_EMPTY_SCHEMA = {"type": "object", "properties": {}}
+
+
+def tool_specs() -> list[ToolSpec]:
+    """Ferramentas que o loop agêntico pode invocar (uma por análise)."""
+    return [
+        ToolSpec("summarize", "Resume o trecho recente da reunião.", _EMPTY_SCHEMA),
+        ToolSpec(
+            "identify_risks",
+            "Identifica riscos, contradições e oportunidades.",
+            _EMPTY_SCHEMA,
+        ),
+        ToolSpec("generate_questions", "Sugere perguntas relevantes.", _EMPTY_SCHEMA),
+        ToolSpec(
+            "extract_action_items", "Extrai action items acordados.", _EMPTY_SCHEMA
+        ),
+    ]
 
 
 async def summarize(

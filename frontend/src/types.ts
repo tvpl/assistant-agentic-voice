@@ -99,6 +99,8 @@ export type ServerEvent =
   | { type: "questions"; audience: string; data: { perguntas?: QuestionItem[] } }
   | { type: "insights"; data: InsightsData }
   | { type: "chat"; role: "assistant"; text: string }
+  | { type: "chat_delta"; text: string }
+  | { type: "chat_done"; text: string }
   | { type: "intervention"; data: InsightsData; riscos?: unknown[]; contradicoes?: string[] }
   | { type: "speech_proposal"; text: string; kind: string }
   | { type: "speaking"; text: string }

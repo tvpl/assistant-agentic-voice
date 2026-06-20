@@ -1,7 +1,7 @@
 """Provedor Anthropic (Claude)."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, AsyncIterator
 
 from ..config import Persona, Settings
 from .base import LLMProvider, LLMResponse, Message, ToolCall, ToolSpec, Usage
@@ -58,3 +58,21 @@ class AnthropicProvider(LLMProvider):
             output_tokens=getattr(resp.usage, "output_tokens", 0) or 0,
         )
         return LLMResponse(text="".join(text_parts), tool_calls=tool_calls, usage=usage)
+
+    async def stream(
+        self, system: str, messages: list[Message]
+    ) -> AsyncIterator[str]:
+        async with self._client.messages.stream(
+            model=self.model,
+            max_tokens=self.max_tokens,
+            temperature=self.temperature,
+            system=system,
+            messages=[{"role": m.role, "content": m.content} for m in messages],
+        ) as stream:
+            async for text in stream.text_stream:
+                if text:
+                    yield text
+            final = await stream.get_final_message()
+            self.total_calls += 1
+            self.total_input_tokens += getattr(final.usage, "input_tokens", 0) or 0
+            self.total_output_tokens += getattr(final.usage, "output_tokens", 0) or 0

@@ -357,7 +357,9 @@ async def handle_command(engine: MeetingEngine, msg: dict[str, Any]) -> None:
     elif cmd == "request_action_items":
         await engine.make_action_items()
     elif cmd == "chat":
-        await engine.chat(msg.get("text", ""))
+        await engine.chat_stream(msg.get("text", ""))
+    elif cmd == "agent_turn":
+        await engine.agent_turn()
     elif cmd == "propose_speech":
         await engine.propose_speech(msg.get("kind", "comentar"))
     elif cmd == "authorize_speech":

@@ -303,6 +303,58 @@ class MeetingEngine:
             await self.emit({"type": "coaching", "data": data})
             await self.set_state(AIState.LISTENING)
 
+    async def chat_stream(self, user_message: str) -> str:
+        """Como `chat`, mas emite a resposta em deltas (chat_delta + chat_done)."""
+        async with self._lock:
+            await self.set_state(AIState.PROCESSING)
+            context = self._transcript_text(
+                last_minutes=self.persona.behavior.chat_context_minutes
+            )
+            prompt = (
+                f"Contexto recente da reunião:\n\"\"\"\n{context}\n\"\"\"\n\n"
+                f"Mensagem do usuário (privada): {user_message}"
+            )
+            parts: list[str] = []
+            async for delta in self.llm.stream(
+                self._augment_system(user_message),
+                [Message(role="user", content=prompt)],
+            ):
+                parts.append(delta)
+                await self.emit({"type": "chat_delta", "text": delta})
+            text = "".join(parts)
+            await self.emit({"type": "chat_done", "text": text})
+            await self.set_state(AIState.LISTENING)
+        return text
+
+    # --- loop agêntico (tool-calling) ------------------------------------
+    async def agent_turn(self) -> None:
+        """Deixa o modelo decidir quais análises rodar e as executa."""
+        text = self._transcript_text()
+        if not text.strip():
+            return
+        prompt = (
+            "Você é o agente da reunião. Decida quais análises são úteis AGORA e "
+            "chame as ferramentas necessárias (pode chamar mais de uma).\n\n"
+            f"Transcrição:\n{text}"
+        )
+        resp = await self.llm.complete(
+            self.system, [Message(role="user", content=prompt)], tools=tools.tool_specs()
+        )
+        names = [c.name for c in resp.tool_calls] or ["summarize"]
+        for name in names:
+            await self._run_named_tool(name)
+
+    async def _run_named_tool(self, name: str) -> None:
+        mapping = {
+            "summarize": self.make_summary,
+            "identify_risks": self.make_risks,
+            "generate_questions": self.make_questions,
+            "extract_action_items": self.make_action_items,
+        }
+        fn = mapping.get(name)
+        if fn:
+            await fn()
+
     async def chat(self, user_message: str) -> str:
         """Conversa direta usuário↔IA no painel (com o contexto da reunião)."""
         async with self._lock:

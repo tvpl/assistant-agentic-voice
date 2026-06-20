@@ -9,6 +9,7 @@ import {
   HelpCircle,
   ListChecks,
   Mic,
+  Sparkles,
   Smile,
   Square,
   Upload,
@@ -71,6 +72,16 @@ export function Controls({ send }: { send: (m: Record<string, unknown>) => void 
         {capturing ? "Parar captura" : "Iniciar captura"}
       </Button>
 
+      <Button
+        variant="primary"
+        icon={<Sparkles size={15} />}
+        loading={loading("agent_turn")}
+        disabled={busy}
+        onClick={() => run("agent_turn")}
+        title="A IA decide quais análises rodar"
+      >
+        Analisar (agente)
+      </Button>
       <Button
         icon={<FileText size={15} />}
         loading={loading("request_summary")}

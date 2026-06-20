@@ -14,7 +14,7 @@ import asyncio
 import json
 import time
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, AsyncIterator
 
 from ..config import Persona, Settings
 from ..logging_config import get_logger
@@ -133,6 +133,18 @@ class LLMProvider(abc.ABC):
             self.total_input_tokens += resp.usage.input_tokens
             self.total_output_tokens += resp.usage.output_tokens
             return resp
+
+    async def stream(
+        self, system: str, messages: list[Message]
+    ) -> AsyncIterator[str]:
+        """Gera a resposta em pedaços (deltas de texto).
+
+        Fallback genérico: provedores sem streaming real devolvem o texto inteiro
+        de uma vez. Provedores concretos sobrescrevem com streaming verdadeiro.
+        """
+        resp = await self.complete(system, messages)
+        if resp.text:
+            yield resp.text
 
     def metrics(self) -> dict[str, Any]:
         """Resumo de uso acumulado deste provedor."""

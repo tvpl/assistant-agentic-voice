@@ -10,14 +10,16 @@ export function Chat({ send }: { send: (m: Record<string, unknown>) => void }) {
   const markPending = useStore((s) => s.markPending);
   const busy = useStore((s) => s.busy);
   const pendingKind = useStore((s) => s.pendingKind);
+  const streamingText = useStore((s) => s.streamingText);
   const [text, setText] = useState("");
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  const waiting = busy && pendingKind === "chat";
+  // "Aguardando" só até o primeiro delta chegar; depois mostramos o texto.
+  const waiting = busy && pendingKind === "chat" && !streamingText;
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [chat.length, waiting]);
+  }, [chat.length, waiting, streamingText]);
 
   const submit = () => {
     if (!text.trim()) return;
@@ -52,6 +54,14 @@ export function Chat({ send }: { send: (m: Record<string, unknown>) => void }) {
             </span>
           </div>
         ))}
+        {streamingText && (
+          <div className="text-left">
+            <span className="inline-block rounded-lg bg-gray-800 px-2.5 py-1.5 text-gray-100">
+              {streamingText}
+              <span className="animate-pulse">▌</span>
+            </span>
+          </div>
+        )}
         {waiting && (
           <div className="text-left">
             <span className="inline-flex items-center gap-2 rounded-lg bg-gray-800 px-2.5 py-1.5 text-gray-300">

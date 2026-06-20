@@ -34,6 +34,7 @@ interface AppState {
   insights: InsightsData | null;
   finalSummary: FinalSummaryData | null;
   chat: ChatLine[];
+  streamingText: string | null; // resposta da IA sendo transmitida
   interventions: string[];
   proposal: SpeechProposal | null;
   sentiment: SentimentData | null;
@@ -101,6 +102,7 @@ export const useStore = create<AppState>()(
   insights: null,
   finalSummary: null,
   chat: [],
+  streamingText: null,
   interventions: [],
   proposal: null,
   sentiment: null,
@@ -176,6 +178,13 @@ export const useStore = create<AppState>()(
             return { finalSummary: ev.data };
           case "chat":
             return { chat: [...s.chat, { role: "assistant", text: ev.text }] };
+          case "chat_delta":
+            return { streamingText: (s.streamingText ?? "") + ev.text };
+          case "chat_done":
+            return {
+              chat: [...s.chat, { role: "assistant", text: ev.text }],
+              streamingText: null,
+            };
           case "intervention": {
             const msg =
               (ev.contradicoes && ev.contradicoes[0]) ||
