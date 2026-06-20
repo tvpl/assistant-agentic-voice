@@ -3,15 +3,20 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse, Response
 
 from .agent.engine import MeetingEngine
 from .config import get_persona, get_settings
+from .logging_config import get_logger, setup_logging
 from .memory.store import MemoryStore
 from .modes import AIState, Mode
+
+logger = get_logger("api")
 
 
 class ConnectionManager:
@@ -44,7 +49,25 @@ manager = ConnectionManager()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    setup_logging(settings.log_level)
     persona = get_persona()
+    logger.info(
+        "Iniciando AI Meeting Agent — persona=%s provider=%s model=%s",
+        persona.name,
+        persona.model.provider,
+        persona.model.name,
+    )
+    # Aviso claro se a API key do provedor escolhido estiver ausente.
+    key = (
+        settings.anthropic_api_key
+        if persona.model.provider == "anthropic"
+        else settings.openai_api_key
+    )
+    if not key:
+        logger.warning(
+            "API key de %s ausente — chamadas de LLM vão falhar até configurar o .env",
+            persona.model.provider,
+        )
     app.state.settings = settings
     app.state.persona = persona
     app.state.memory = MemoryStore(settings.data_dir)
@@ -62,9 +85,10 @@ async def lifespan(app: FastAPI):
 
             chunks = ingest_paths(paths)
             if chunks:
-                app.state.memory.add_documents(chunks, source="knowledge_base")
+                n = app.state.memory.add_documents(chunks, source="knowledge_base")
+                logger.info("Base de conhecimento ingerida: %d trecho(s)", n)
         except Exception:
-            pass
+            logger.exception("Falha ao ingerir a base de conhecimento")
 
     await app.state.engine.start_rolling_summary()
     yield
@@ -72,9 +96,10 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="AI Meeting Agent", version="0.1.0", lifespan=lifespan)
+_origins = [o.strip() for o in get_settings().allowed_origins.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_origins or ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -94,12 +119,92 @@ async def health() -> dict[str, Any]:
         "capturing": app.state.capture is not None,
         "segments": len(engine.transcript),
         "meeting_id": engine.meeting_id,
+        "usage": engine.usage_metrics(),
+    }
+
+
+@app.get("/api/metrics")
+async def metrics() -> dict[str, Any]:
+    """Observabilidade: uso do LLM (tokens/latência) e tamanho da reunião atual."""
+    engine: MeetingEngine = app.state.engine
+    return {
+        "meeting_id": engine.meeting_id,
+        "segments": len(engine.transcript),
+        "mode": engine.mode.value,
+        "state": engine.state.value,
+        "llm": engine.usage_metrics(),
     }
 
 
 @app.get("/api/persona")
 async def persona_info() -> dict[str, Any]:
     return get_persona().model_dump()
+
+
+def _render_ata_markdown(meeting: dict[str, Any], final: dict[str, Any] | None,
+                         transcript: str) -> str:
+    """Monta a ata da reunião em Markdown a partir da memória + transcrição."""
+    started = datetime.fromtimestamp(meeting["started_at"]).strftime("%d/%m/%Y %H:%M")
+    title = meeting.get("title") or f"Reunião #{meeting['id']}"
+    out: list[str] = [f"# {title}", "", f"_{started}_", ""]
+
+    if final:
+        if final.get("resumo_executivo"):
+            out += ["## Resumo executivo", "", final["resumo_executivo"], ""]
+
+        def _bullets(header: str, items: Any) -> None:
+            items = items or []
+            if items:
+                out.append(f"## {header}")
+                out.append("")
+                for it in items:
+                    if isinstance(it, dict):  # ex.: próximas ações com responsável
+                        acao = it.get("acao") or it.get("item") or ""
+                        resp = it.get("responsavel")
+                        out.append(f"- {acao}" + (f" — **{resp}**" if resp else ""))
+                    else:
+                        out.append(f"- {it}")
+                out.append("")
+
+        _bullets("Decisões", final.get("decisoes"))
+        _bullets("Próximas ações", final.get("proximas_acoes"))
+        _bullets("Riscos", final.get("riscos"))
+        _bullets("Pendências", final.get("pendencias"))
+        _bullets("Perguntas futuras", final.get("perguntas_futuras"))
+
+        score = final.get("score")
+        if isinstance(score, dict) and score.get("nota_geral") is not None:
+            out += ["## Score de qualidade", "", f"**{score['nota_geral']}/100** — "
+                    f"{score.get('justificativa', '')}", ""]
+    else:
+        out += ["_Ata final ainda não gerada — exportando a transcrição._", ""]
+
+    if transcript.strip():
+        out += ["## Transcrição", "", "```", transcript, "```", ""]
+    return "\n".join(out)
+
+
+@app.get("/api/meeting/{meeting_id}/export")
+async def export_meeting(meeting_id: int, format: str = "md") -> Response:
+    """Exporta a ata/transcrição de uma reunião (Markdown)."""
+    mem: MemoryStore = app.state.memory
+    engine: MeetingEngine = app.state.engine
+    meeting = mem.get_meeting(meeting_id)
+    if not meeting:
+        return PlainTextResponse("Reunião não encontrada.", status_code=404)
+
+    finals = mem.notes_for_meeting(meeting_id, ["final"], limit=1)
+    final = finals[0]["payload"] if finals else None
+    # Inclui a transcrição ao vivo se for a reunião em andamento.
+    transcript = engine._transcript_text() if meeting_id == engine.meeting_id else ""
+
+    md = _render_ata_markdown(meeting, final, transcript)
+    filename = f"ata_reuniao_{meeting_id}.md"
+    return Response(
+        content=md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.get("/api/dashboard")
@@ -237,11 +342,18 @@ async def websocket_endpoint(ws: WebSocket) -> None:
             try:
                 await handle_command(engine, msg)
             except Exception as exc:
-                await manager.broadcast(
-                    {"type": "error", "message": f"Falha ao executar comando: {exc}"}
-                )
+                logger.exception("Falha ao executar comando %r", msg.get("command"))
+                # Erro vai SÓ para o painel que originou o comando (com correlação).
+                err: dict[str, Any] = {
+                    "type": "error",
+                    "message": f"Falha ao executar comando: {exc}",
+                }
+                if msg.get("id") is not None:
+                    err["id"] = msg["id"]
+                await ws.send_json(err)
                 await engine.set_state(AIState.LISTENING)
     except WebSocketDisconnect:
         manager.disconnect(ws)
     except Exception:
+        logger.exception("Conexão WebSocket encerrada com erro")
         manager.disconnect(ws)

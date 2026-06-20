@@ -11,16 +11,21 @@ const MODES: { id: Mode; label: string; hint: string }[] = [
 export function ModeSelector({ send }: { send: (m: Record<string, unknown>) => void }) {
   const mode = useStore((s) => s.mode);
   return (
-    <div className="flex flex-wrap gap-2">
+    <div
+      role="group"
+      aria-label="Modo de operação da IA"
+      className="flex flex-wrap gap-2"
+    >
       {MODES.map((m) => (
         <button
           key={m.id}
           title={m.hint}
+          aria-pressed={mode === m.id}
           onClick={() => send({ command: "set_mode", mode: m.id })}
-          className={`rounded-lg border px-3 py-1.5 text-sm transition ${
+          className={`rounded-lg border px-3 py-1.5 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
             mode === m.id
               ? "border-sky-500 bg-sky-950 text-sky-200"
-              : "border-gray-700 hover:border-gray-500"
+              : "border-gray-700 text-gray-200 hover:border-gray-500"
           }`}
         >
           {m.label}

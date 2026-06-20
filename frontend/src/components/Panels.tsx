@@ -1,18 +1,15 @@
+import {
+  ClipboardList,
+  FileText,
+  HelpCircle,
+  Lightbulb,
+  Zap,
+} from "lucide-react";
 import { useStore } from "../store";
-
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-lg border border-gray-800 bg-black/20 p-3">
-      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
-        {title}
-      </h3>
-      {children}
-    </div>
-  );
-}
+import { Badge, Card } from "./ui";
 
 function List({ items, empty }: { items?: string[]; empty: string }) {
-  if (!items || items.length === 0) return <p className="text-sm text-gray-500">{empty}</p>;
+  if (!items || items.length === 0) return <p className="text-sm text-gray-400">{empty}</p>;
   return (
     <ul className="list-disc space-y-1 pl-4 text-sm text-gray-200">
       {items.map((it, i) => (
@@ -22,13 +19,24 @@ function List({ items, empty }: { items?: string[]; empty: string }) {
   );
 }
 
+const SEV_TONE: Record<string, "red" | "amber" | "neutral"> = {
+  alta: "red",
+  media: "amber",
+  média: "amber",
+  baixa: "neutral",
+};
+
 export function Summary() {
   const summaries = useStore((s) => s.summaries);
   const latest = summaries[0];
+  const win = latest?.window;
   return (
-    <Card title="Resumo dos últimos minutos">
+    <Card
+      icon={<FileText size={14} />}
+      title={win ? `Resumo (últimos ${win} min)` : "Resumo recente"}
+    >
       {!latest ? (
-        <p className="text-sm text-gray-500">Nenhum resumo ainda.</p>
+        <p className="text-sm text-gray-400">Nenhum resumo ainda.</p>
       ) : (
         <div className="space-y-2">
           {latest.data.resumo && <p className="text-sm text-gray-200">{latest.data.resumo}</p>}
@@ -54,19 +62,29 @@ export function Summary() {
 export function Insights() {
   const insights = useStore((s) => s.insights);
   return (
-    <Card title="Insights · Riscos · Oportunidades">
+    <Card icon={<Lightbulb size={14} />} title="Insights · Riscos · Oportunidades">
       {!insights ? (
-        <p className="text-sm text-gray-500">Sem análise ainda.</p>
+        <p className="text-sm text-gray-400">Sem análise ainda.</p>
       ) : (
         <div className="space-y-2">
           <div>
             <p className="text-xs text-amber-400">Riscos</p>
-            <List
-              items={insights.riscos?.map((r) =>
-                r.severidade ? `[${r.severidade}] ${r.item}` : r.item
-              )}
-              empty="Nenhum risco."
-            />
+            {!insights.riscos || insights.riscos.length === 0 ? (
+              <p className="text-sm text-gray-400">Nenhum risco.</p>
+            ) : (
+              <ul className="space-y-1 text-sm text-gray-200">
+                {insights.riscos.map((r, i) => (
+                  <li key={i} className="flex items-start gap-1.5">
+                    {r.severidade && (
+                      <Badge tone={SEV_TONE[r.severidade.toLowerCase()] ?? "neutral"}>
+                        {r.severidade}
+                      </Badge>
+                    )}
+                    <span>{r.item}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
           <div>
             <p className="text-xs text-emerald-400">Oportunidades</p>
@@ -90,7 +108,7 @@ export function FinalSummary() {
   const fs = useStore((s) => s.finalSummary);
   if (!fs) return null;
   return (
-    <Card title="Resumo final · Ata">
+    <Card icon={<ClipboardList size={14} />} title="Resumo final · Ata">
       <div className="space-y-2">
         {fs.resumo_executivo && (
           <p className="text-sm text-gray-200">{fs.resumo_executivo}</p>
@@ -129,8 +147,8 @@ export function Interventions() {
   const items = useStore((s) => s.interventions);
   if (items.length === 0) return null;
   return (
-    <Card title="⚡ Auto-intervenções">
-      <ul className="space-y-1 text-sm text-amber-200">
+    <Card icon={<Zap size={14} className="text-amber-400" />} title="Auto-intervenções">
+      <ul className="space-y-1 text-sm text-amber-200" aria-live="polite">
         {items.map((it, i) => (
           <li key={i}>• {it}</li>
         ))}
@@ -142,20 +160,18 @@ export function Interventions() {
 export function Questions({ send }: { send: (m: Record<string, unknown>) => void }) {
   const questions = useStore((s) => s.questions);
   return (
-    <Card title="Perguntas sugeridas">
+    <Card icon={<HelpCircle size={14} />} title="Perguntas sugeridas">
       {questions.length === 0 ? (
-        <p className="text-sm text-gray-500">Clique em “Sugerir perguntas”.</p>
+        <p className="text-sm text-gray-400">Clique em “Sugerir perguntas”.</p>
       ) : (
         <ul className="space-y-2 text-sm">
           {questions.map((q, i) => (
             <li key={i} className="rounded bg-gray-800/60 p-2">
-              <p className="text-gray-100">❓ {q.pergunta}</p>
+              <p className="text-gray-100">{q.pergunta}</p>
               {q.motivo && <p className="mt-0.5 text-xs text-gray-400">{q.motivo}</p>}
               <button
-                onClick={() =>
-                  send({ command: "save_note", kind: "question", payload: q })
-                }
-                className="mt-1 text-xs text-sky-400 hover:underline"
+                onClick={() => send({ command: "save_note", kind: "question", payload: q })}
+                className="mt-1 rounded text-xs text-sky-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
               >
                 salvar
               </button>

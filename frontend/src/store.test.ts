@@ -6,8 +6,12 @@ const apply = (ev: ServerEvent) => useStore.getState().applyEvent(ev);
 const reset = () =>
   useStore.setState({
     connected: false,
+    connStatus: "connecting",
     mode: "copilot",
     state: "idle",
+    busy: false,
+    pendingKind: null,
+    meetingId: null,
     transcript: [],
     summaries: [],
     questions: [],
@@ -22,6 +26,7 @@ const reset = () =>
     coaching: null,
     capturing: false,
     error: null,
+    toast: null,
   });
 
 describe("store.applyEvent", () => {
@@ -69,6 +74,29 @@ describe("store.applyEvent", () => {
     expect(useStore.getState().capturing).toBe(true);
     apply({ type: "capture", active: false });
     expect(useStore.getState().capturing).toBe(false);
+  });
+
+  it("busy/pendingKind seguem o estado e encerram ao voltar de processing", () => {
+    useStore.getState().markPending("request_summary");
+    expect(useStore.getState().busy).toBe(true);
+    expect(useStore.getState().pendingKind).toBe("request_summary");
+    apply({ type: "state", state: "processing" });
+    expect(useStore.getState().busy).toBe(true);
+    apply({ type: "state", state: "listening" });
+    expect(useStore.getState().busy).toBe(false);
+    expect(useStore.getState().pendingKind).toBeNull();
+  });
+
+  it("evento saved gera um toast", () => {
+    apply({ type: "saved", kind: "question" });
+    expect(useStore.getState().toast).toBe("Pergunta salva!");
+  });
+
+  it("erro encerra o indicador de carregamento", () => {
+    useStore.getState().markPending("request_score");
+    apply({ type: "error", message: "falhou" });
+    expect(useStore.getState().busy).toBe(false);
+    expect(useStore.getState().pendingKind).toBeNull();
   });
 
   it("erro é definido e limpo por sucesso ou clearError", () => {

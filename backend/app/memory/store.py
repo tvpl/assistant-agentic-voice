@@ -76,6 +76,37 @@ class MemoryStore:
             {"kind": k, "payload": json.loads(p), "created_at": c} for k, p, c in rows
         ]
 
+    def notes_for_meeting(
+        self, meeting_id: int, kinds: list[str] | None = None, limit: int = 200
+    ) -> list[dict[str, Any]]:
+        """Notas de uma reunião específica (mais recentes primeiro)."""
+        if kinds:
+            placeholders = ",".join("?" for _ in kinds)
+            rows = self._conn.execute(
+                f"SELECT kind, payload, created_at FROM notes "
+                f"WHERE meeting_id=? AND kind IN ({placeholders}) "
+                "ORDER BY created_at DESC LIMIT ?",
+                (meeting_id, *kinds, limit),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT kind, payload, created_at FROM notes WHERE meeting_id=? "
+                "ORDER BY created_at DESC LIMIT ?",
+                (meeting_id, limit),
+            ).fetchall()
+        return [
+            {"kind": k, "payload": json.loads(p), "created_at": c} for k, p, c in rows
+        ]
+
+    def get_meeting(self, meeting_id: int) -> dict[str, Any] | None:
+        row = self._conn.execute(
+            "SELECT id, started_at, title FROM meetings WHERE id=?",
+            (meeting_id,),
+        ).fetchone()
+        if not row:
+            return None
+        return {"id": row[0], "started_at": row[1], "title": row[2]}
+
     def list_meetings(self, limit: int = 20) -> list[dict[str, Any]]:
         rows = self._conn.execute(
             "SELECT id, started_at, title FROM meetings ORDER BY started_at DESC LIMIT ?",

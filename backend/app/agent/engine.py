@@ -9,12 +9,15 @@ from typing import Any, Awaitable, Callable
 from ..config import Persona, Settings
 from ..llm import build_provider
 from ..llm.base import LLMProvider, Message
+from ..logging_config import get_logger
 from ..memory.store import MemoryStore
 from ..modes import AIState, Mode
 from . import tools
 from .prompts import build_system_prompt
 
 Emit = Callable[[dict[str, Any]], Awaitable[None]]
+
+logger = get_logger("engine")
 
 
 @dataclass
@@ -48,6 +51,9 @@ class MeetingEngine:
         self.meeting_id: int | None = None
         self.pending_speech: dict[str, str] | None = None
         self._summary_task: asyncio.Task | None = None
+        # Serializa operações que mudam o estado da IA (evita corrida entre o
+        # resumo rotativo e pedidos manuais do painel).
+        self._lock = asyncio.Lock()
 
     @property
     def llm(self) -> LLMProvider:
@@ -55,6 +61,20 @@ class MeetingEngine:
         if self._llm is None:
             self._llm = build_provider(self.persona, self.settings)
         return self._llm
+
+    def usage_metrics(self) -> dict[str, Any]:
+        """Métricas de uso do LLM (tokens/latência). Zeradas se ainda não usado."""
+        if self._llm is None:
+            return {
+                "provider": self.persona.model.provider,
+                "model": self.persona.model.name,
+                "calls": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "total_tokens": 0,
+                "avg_latency_s": 0.0,
+            }
+        return self._llm.metrics()
 
     # --- estado -----------------------------------------------------------
     async def set_state(self, state: AIState) -> None:
@@ -120,99 +140,110 @@ class MeetingEngine:
             if last_minutes
             else "trecho"
         )
-        await self.set_state(AIState.PROCESSING)
-        data = await tools.summarize(self.llm, self._augment_system(text), text, label)
-        self._save("summary", data)
-        await self.emit({"type": "summary", "window_minutes": last_minutes, "data": data})
-        await self.set_state(AIState.LISTENING)
+        async with self._lock:
+            await self.set_state(AIState.PROCESSING)
+            data = await tools.summarize(self.llm, self._augment_system(text), text, label)
+            self._save("summary", data)
+            await self.emit({"type": "summary", "window_minutes": last_minutes, "data": data})
+            await self.set_state(AIState.LISTENING)
 
     async def make_questions(self, audience: str = "apresentador") -> None:
         text = self._transcript_text()
         if not text.strip():
             return
-        await self.set_state(AIState.PROCESSING)
-        data = await tools.generate_questions(
-            self.llm, self._augment_system(text), text, audience
-        )
-        self._save("question", data)
-        await self.emit({"type": "questions", "audience": audience, "data": data})
-        await self.set_state(AIState.LISTENING)
+        async with self._lock:
+            await self.set_state(AIState.PROCESSING)
+            data = await tools.generate_questions(
+                self.llm, self._augment_system(text), text, audience
+            )
+            self._save("question", data)
+            await self.emit({"type": "questions", "audience": audience, "data": data})
+            await self.set_state(AIState.LISTENING)
 
     async def make_risks(self) -> None:
         text = self._transcript_text()
         if not text.strip():
             return
-        await self.set_state(AIState.PROCESSING)
-        data = await tools.identify_risks(self.llm, self.system, text)
-        self._save("insight", data)
-        await self.emit({"type": "insights", "data": data})
-        await self.set_state(AIState.LISTENING)
+        async with self._lock:
+            await self.set_state(AIState.PROCESSING)
+            data = await tools.identify_risks(self.llm, self.system, text)
+            self._save("insight", data)
+            await self.emit({"type": "insights", "data": data})
+            await self.set_state(AIState.LISTENING)
 
     async def make_final_summary(self) -> None:
         text = self._transcript_text()
         if not text.strip():
             return
-        await self.set_state(AIState.PROCESSING)
-        data = await tools.final_summary(self.llm, self.system, text)
-        # Anexa o score de qualidade à ata.
-        try:
-            data["score"] = await tools.meeting_score(self.llm, self.system, text)
-        except Exception:
-            pass
-        self._save("final", data)
-        # Indexa a ata na memória de longo prazo para consultas futuras.
-        if self.memory and isinstance(data.get("resumo_executivo"), str):
-            self.memory.add_documents([data["resumo_executivo"]], source="ata")
-        await self.emit({"type": "final_summary", "data": data})
-        await self.set_state(AIState.LISTENING)
+        async with self._lock:
+            await self.set_state(AIState.PROCESSING)
+            data = await tools.final_summary(self.llm, self.system, text)
+            # Anexa o score de qualidade à ata.
+            try:
+                data["score"] = await tools.meeting_score(self.llm, self.system, text)
+            except Exception as exc:
+                logger.warning("Falha ao calcular score para a ata: %s", exc)
+            self._save("final", data)
+            # Indexa a ata na memória de longo prazo para consultas futuras.
+            if self.memory and isinstance(data.get("resumo_executivo"), str):
+                self.memory.add_documents([data["resumo_executivo"]], source="ata")
+            await self.emit({"type": "final_summary", "data": data})
+            await self.set_state(AIState.LISTENING)
 
     # --- análise avançada (Fase 4) ---------------------------------------
     async def analyze_sentiment(self) -> dict[str, Any]:
-        text = self._transcript_text(last_minutes=10)
+        window = self.persona.behavior.sentiment_window_minutes
+        text = self._transcript_text(last_minutes=window)
         if not text.strip():
             return {}
-        await self.set_state(AIState.PROCESSING)
-        data = await tools.analyze_sentiment(self.llm, self.system, text)
-        self._save("sentiment", data)
-        await self.emit({"type": "sentiment", "data": data})
-        await self.set_state(AIState.LISTENING)
+        async with self._lock:
+            await self.set_state(AIState.PROCESSING)
+            data = await tools.analyze_sentiment(self.llm, self.system, text)
+            self._save("sentiment", data)
+            await self.emit({"type": "sentiment", "data": data})
+            await self.set_state(AIState.LISTENING)
         return data
 
     async def make_score(self) -> dict[str, Any]:
         text = self._transcript_text()
         if not text.strip():
             return {}
-        await self.set_state(AIState.PROCESSING)
-        data = await tools.meeting_score(self.llm, self.system, text)
-        self._save("score", data)
-        await self.emit({"type": "score", "data": data})
-        await self.set_state(AIState.LISTENING)
+        async with self._lock:
+            await self.set_state(AIState.PROCESSING)
+            data = await tools.meeting_score(self.llm, self.system, text)
+            self._save("score", data)
+            await self.emit({"type": "score", "data": data})
+            await self.set_state(AIState.LISTENING)
         return data
 
     async def make_coaching(self) -> None:
         text = self._transcript_text()
         if not text.strip():
             return
-        await self.set_state(AIState.PROCESSING)
-        data = await tools.coaching_feedback(self.llm, self.system, text)
-        self._save("coaching", data)
-        await self.emit({"type": "coaching", "data": data})
-        await self.set_state(AIState.LISTENING)
+        async with self._lock:
+            await self.set_state(AIState.PROCESSING)
+            data = await tools.coaching_feedback(self.llm, self.system, text)
+            self._save("coaching", data)
+            await self.emit({"type": "coaching", "data": data})
+            await self.set_state(AIState.LISTENING)
 
     async def chat(self, user_message: str) -> str:
         """Conversa direta usuário↔IA no painel (com o contexto da reunião)."""
-        await self.set_state(AIState.PROCESSING)
-        context = self._transcript_text(last_minutes=15)
-        prompt = (
-            f"Contexto recente da reunião:\n\"\"\"\n{context}\n\"\"\"\n\n"
-            f"Mensagem do usuário (privada): {user_message}"
-        )
-        resp = await self.llm.complete(
-            self._augment_system(user_message),
-            [Message(role="user", content=prompt)],
-        )
-        await self.emit({"type": "chat", "role": "assistant", "text": resp.text})
-        await self.set_state(AIState.LISTENING)
+        async with self._lock:
+            await self.set_state(AIState.PROCESSING)
+            context = self._transcript_text(
+                last_minutes=self.persona.behavior.chat_context_minutes
+            )
+            prompt = (
+                f"Contexto recente da reunião:\n\"\"\"\n{context}\n\"\"\"\n\n"
+                f"Mensagem do usuário (privada): {user_message}"
+            )
+            resp = await self.llm.complete(
+                self._augment_system(user_message),
+                [Message(role="user", content=prompt)],
+            )
+            await self.emit({"type": "chat", "role": "assistant", "text": resp.text})
+            await self.set_state(AIState.LISTENING)
         return resp.text
 
     # --- auto-intervenção (texto) ----------------------------------------
@@ -221,23 +252,24 @@ class MeetingEngine:
         text = self._transcript_text(last_minutes=self.persona.behavior.summary_interval_minutes)
         if not text.strip():
             return
-        data = await tools.identify_risks(self.llm, self.system, text)
-        riscos = data.get("riscos") or []
-        graves = [r for r in riscos if str(r.get("severidade", "")).lower() == "alta"]
-        contras = data.get("contradicoes") or []
-        # Limiar: quanto maior o threshold, mais cauteloso (intervém só em coisas graves).
-        thr = self.persona.behavior.intervention_threshold
-        should = bool(graves) or (bool(contras) and thr < 0.8)
-        if should:
-            await self.emit(
-                {
-                    "type": "intervention",
-                    "riscos": graves,
-                    "contradicoes": contras,
-                    "data": data,
-                }
-            )
-            self._save("intervention", data)
+        async with self._lock:
+            data = await tools.identify_risks(self.llm, self.system, text)
+            riscos = data.get("riscos") or []
+            graves = [r for r in riscos if str(r.get("severidade", "")).lower() == "alta"]
+            contras = data.get("contradicoes") or []
+            # Limiar: quanto maior o threshold, mais cauteloso (intervém só em coisas graves).
+            thr = self.persona.behavior.intervention_threshold
+            should = bool(graves) or (bool(contras) and thr < 0.8)
+            if should:
+                await self.emit(
+                    {
+                        "type": "intervention",
+                        "riscos": graves,
+                        "contradicoes": contras,
+                        "data": data,
+                    }
+                )
+                self._save("intervention", data)
 
     # --- participante por voz (só com autorização) ------------------------
     KIND_INSTRUCTION = {
@@ -248,22 +280,23 @@ class MeetingEngine:
 
     async def propose_speech(self, kind: str = "comentar") -> str:
         """Redige uma fala curta para a reunião. NÃO fala — apenas propõe."""
-        await self.set_state(AIState.PROCESSING)
-        context = self._transcript_text(last_minutes=10)
-        instr = self.KIND_INSTRUCTION.get(kind, self.KIND_INSTRUCTION["comentar"])
-        prompt = (
-            f"Contexto recente da reunião:\n\"\"\"\n{context}\n\"\"\"\n\n"
-            f"Como participante da reunião, {instr}. "
-            "Escreva em 1ª pessoa, no máximo 2 frases, em tom natural de fala "
-            "(será sintetizado em voz). Responda apenas com a fala, sem aspas."
-        )
-        resp = await self.llm.complete(
-            self._augment_system(context), [Message(role="user", content=prompt)]
-        )
-        text = resp.text.strip()
-        self.pending_speech = {"text": text, "kind": kind}
-        await self.emit({"type": "speech_proposal", "text": text, "kind": kind})
-        await self.set_state(AIState.LISTENING)
+        async with self._lock:
+            await self.set_state(AIState.PROCESSING)
+            context = self._transcript_text(last_minutes=10)
+            instr = self.KIND_INSTRUCTION.get(kind, self.KIND_INSTRUCTION["comentar"])
+            prompt = (
+                f"Contexto recente da reunião:\n\"\"\"\n{context}\n\"\"\"\n\n"
+                f"Como participante da reunião, {instr}. "
+                "Escreva em 1ª pessoa, no máximo 2 frases, em tom natural de fala "
+                "(será sintetizado em voz). Responda apenas com a fala, sem aspas."
+            )
+            resp = await self.llm.complete(
+                self._augment_system(context), [Message(role="user", content=prompt)]
+            )
+            text = resp.text.strip()
+            self.pending_speech = {"text": text, "kind": kind}
+            await self.emit({"type": "speech_proposal", "text": text, "kind": kind})
+            await self.set_state(AIState.LISTENING)
         return text
 
     async def authorize_speech(self, text: str | None = None) -> None:
@@ -272,15 +305,17 @@ class MeetingEngine:
         self.pending_speech = None
         if not say:
             return
-        await self.set_state(AIState.SPEAKING)
-        await self.emit({"type": "speaking", "text": say})
-        try:
-            await asyncio.get_running_loop().run_in_executor(None, self._speak_sync, say)
-        except Exception as exc:
-            await self.emit({"type": "error", "message": f"Falha na fala (TTS): {exc}"})
-        # Registra a fala da IA também na transcrição.
-        await self.add_segment(self.persona.name, say)
-        await self.set_state(AIState.LISTENING)
+        async with self._lock:
+            await self.set_state(AIState.SPEAKING)
+            await self.emit({"type": "speaking", "text": say})
+            try:
+                await asyncio.get_running_loop().run_in_executor(None, self._speak_sync, say)
+            except Exception as exc:
+                logger.exception("Falha na síntese de voz (TTS)")
+                await self.emit({"type": "error", "message": f"Falha na fala (TTS): {exc}"})
+            # Registra a fala da IA também na transcrição.
+            await self.add_segment(self.persona.name, say)
+            await self.set_state(AIState.LISTENING)
 
     async def cancel_speech(self) -> None:
         self.pending_speech = None
@@ -313,7 +348,9 @@ class MeetingEngine:
         try:
             while True:
                 await asyncio.sleep(interval * 60)
-                if self.has_content(last_minutes=interval):
+                if not self.has_content(last_minutes=interval):
+                    continue
+                try:
                     await self.make_summary(last_minutes=interval)
                     # No modo copiloto/auto, também levanta riscos e atualiza o clima.
                     if self.mode in (Mode.COPILOT, Mode.AUTO):
@@ -322,5 +359,7 @@ class MeetingEngine:
                     # No modo auto, avalia se deve emitir um alerta proativo.
                     if self.mode == Mode.AUTO:
                         await self.check_intervention()
+                except Exception:
+                    logger.exception("Erro no ciclo de resumo rotativo")
         except asyncio.CancelledError:
             pass

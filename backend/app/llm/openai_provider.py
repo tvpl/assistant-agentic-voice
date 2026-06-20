@@ -5,7 +5,7 @@ import json
 from typing import Any
 
 from ..config import Persona, Settings
-from .base import LLMProvider, LLMResponse, Message, ToolCall, ToolSpec
+from .base import LLMProvider, LLMResponse, Message, ToolCall, ToolSpec, Usage
 
 
 class OpenAIProvider(LLMProvider):
@@ -19,7 +19,7 @@ class OpenAIProvider(LLMProvider):
 
         self._client = AsyncOpenAI(api_key=settings.openai_api_key)
 
-    async def complete(
+    async def _complete_once(
         self,
         system: str,
         messages: list[Message],
@@ -58,4 +58,9 @@ class OpenAIProvider(LLMProvider):
                 args = {}
             tool_calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=args))
 
-        return LLMResponse(text=choice.content or "", tool_calls=tool_calls)
+        u = getattr(resp, "usage", None)
+        usage = Usage(
+            input_tokens=getattr(u, "prompt_tokens", 0) or 0,
+            output_tokens=getattr(u, "completion_tokens", 0) or 0,
+        )
+        return LLMResponse(text=choice.content or "", tool_calls=tool_calls, usage=usage)

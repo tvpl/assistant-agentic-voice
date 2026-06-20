@@ -26,6 +26,16 @@ class Settings(BaseSettings):
     llm_provider: str | None = None
     llm_model: str | None = None
 
+    # Resiliência das chamadas de LLM.
+    llm_timeout_s: float = 60.0       # timeout por chamada de inferência
+    llm_max_retries: int = 2          # tentativas extras em erro transitório
+
+    # CORS: origens permitidas (separadas por vírgula). "*" libera tudo (dev).
+    allowed_origins: str = "*"
+
+    # Nível de log (DEBUG, INFO, WARNING, ERROR).
+    log_level: str = "INFO"
+
     # Caminho do template de persona.
     persona_file: str = str(BACKEND_DIR / "personas" / "default.yaml")
 
@@ -63,6 +73,9 @@ class Behavior(BaseModel):
     summary_interval_minutes: int = 5
     intervention_threshold: float = 0.7
     intervention_triggers: list[str] = Field(default_factory=list)
+    # Janelas de contexto (minutos) — configuráveis por persona.
+    chat_context_minutes: float = 15.0       # contexto recente no chat privado
+    sentiment_window_minutes: float = 10.0   # trecho analisado no sentimento
 
 
 class ModelConfig(BaseModel):

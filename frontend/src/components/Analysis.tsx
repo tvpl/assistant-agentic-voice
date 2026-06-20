@@ -1,15 +1,6 @@
+import { Gauge, GraduationCap, Smile } from "lucide-react";
 import { useStore } from "../store";
-
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-lg border border-gray-800 bg-black/20 p-3">
-      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
-        {title}
-      </h3>
-      {children}
-    </div>
-  );
-}
+import { Card } from "./ui";
 
 const CLIMA_COLOR: Record<string, string> = {
   positivo: "bg-emerald-500",
@@ -25,13 +16,17 @@ export function SentimentBar() {
   const pct = Math.round((sentiment.score ?? 0.5) * 100);
   const clima = (sentiment.clima ?? "neutro").toLowerCase();
   return (
-    <Card title="Clima · Sentimento">
+    <Card icon={<Smile size={14} />} title="Clima · Sentimento">
       <div className="flex items-center gap-2">
         <span className={`h-3 w-3 rounded-full ${CLIMA_COLOR[clima] ?? "bg-gray-400"}`} />
         <span className="text-sm capitalize">{clima}</span>
         <span className="ml-auto text-xs text-gray-400">{pct}% positivo</span>
       </div>
-      <div className="mt-2 h-2 w-full overflow-hidden rounded bg-gray-800">
+      <div
+        className="mt-2 h-2 w-full overflow-hidden rounded bg-gray-800"
+        role="img"
+        aria-label={`Sentimento ${pct}% positivo`}
+      >
         <div
           className="h-full bg-gradient-to-r from-red-500 via-amber-400 to-emerald-500"
           style={{ width: `${pct}%` }}
@@ -41,11 +36,15 @@ export function SentimentBar() {
         <p className="mt-2 text-sm text-gray-300">{sentiment.resumo}</p>
       )}
       {history.length > 1 && (
-        <div className="mt-2 flex h-8 items-end gap-0.5">
+        <div
+          className="mt-2 flex h-8 items-end gap-0.5"
+          role="img"
+          aria-label={`Histórico de sentimento: ${history.length} medições`}
+        >
           {history.map((h, i) => (
             <div
               key={i}
-              title={h.clima}
+              title={`${h.clima ?? ""} ${Math.round((h.score ?? 0.5) * 100)}%`}
               className="flex-1 rounded-t bg-sky-600"
               style={{ height: `${Math.max(6, (h.score ?? 0.5) * 100)}%` }}
             />
@@ -68,7 +67,7 @@ export function ScorePanel() {
   if (!score) return null;
   const dims = Object.entries(score.dimensoes ?? {});
   return (
-    <Card title="Score da reunião">
+    <Card icon={<Gauge size={14} />} title="Score da reunião">
       <div className="flex items-baseline gap-2">
         <span className="text-3xl font-bold text-sky-300">{score.nota_geral ?? "—"}</span>
         <span className="text-sm text-gray-400">/ 100</span>
@@ -80,10 +79,14 @@ export function ScorePanel() {
         {dims.map(([k, v]) => (
           <div key={k} className="text-xs">
             <div className="flex justify-between">
-              <span className="capitalize text-gray-400">{k.replace("_", " ")}</span>
-              <span>{v}</span>
+              <span className="capitalize text-gray-400">{k.replace(/_/g, " ")}</span>
+              <span className="text-gray-200">{v}</span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded bg-gray-800">
+            <div
+              className="h-1.5 w-full overflow-hidden rounded bg-gray-800"
+              role="img"
+              aria-label={`${k.replace(/_/g, " ")}: ${v} de 100`}
+            >
               <div className="h-full bg-sky-500" style={{ width: `${v}%` }} />
             </div>
           </div>
@@ -108,7 +111,7 @@ export function CoachingPanel() {
   if (!coaching) return null;
   const a = coaching.apresentacao ?? {};
   return (
-    <Card title="Coaching · Participação">
+    <Card icon={<GraduationCap size={14} />} title="Coaching · Participação">
       <div className="space-y-1 text-sm">
         {a.ritmo && (
           <p>

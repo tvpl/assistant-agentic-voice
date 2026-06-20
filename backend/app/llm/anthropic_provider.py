@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..config import Persona, Settings
-from .base import LLMProvider, LLMResponse, Message, ToolCall, ToolSpec
+from .base import LLMProvider, LLMResponse, Message, ToolCall, ToolSpec, Usage
 
 
 class AnthropicProvider(LLMProvider):
@@ -19,7 +19,7 @@ class AnthropicProvider(LLMProvider):
 
         self._client = AsyncAnthropic(api_key=settings.anthropic_api_key)
 
-    async def complete(
+    async def _complete_once(
         self,
         system: str,
         messages: list[Message],
@@ -53,4 +53,8 @@ class AnthropicProvider(LLMProvider):
                 tool_calls.append(
                     ToolCall(id=block.id, name=block.name, arguments=dict(block.input))
                 )
-        return LLMResponse(text="".join(text_parts), tool_calls=tool_calls)
+        usage = Usage(
+            input_tokens=getattr(resp.usage, "input_tokens", 0) or 0,
+            output_tokens=getattr(resp.usage, "output_tokens", 0) or 0,
+        )
+        return LLMResponse(text="".join(text_parts), tool_calls=tool_calls, usage=usage)

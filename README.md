@@ -116,6 +116,24 @@ apresentação — sob demanda nos botões e automaticamente no resumo rotativo.
 executivo** agrega o histórico entre reuniões (da memória): média de scores, tendência de
 sentimento, decisões, temas recorrentes e lista de reuniões — via `GET /api/dashboard`.
 
+## Robustez e observabilidade
+
+O sistema foi endurecido para uso real:
+
+- **Chamadas de LLM resilientes:** timeout por chamada e *retry* com backoff
+  exponencial (`LLM_TIMEOUT_S`, `LLM_MAX_RETRIES`); JSON inválido é
+  auto-corrigido com uma tentativa extra antes de qualquer fallback.
+- **Observabilidade:** logging estruturado (`LOG_LEVEL`) e métricas de uso do
+  LLM (tokens/latência) em `GET /api/metrics` e em `GET /api/health`.
+- **Tempo real confiável:** o painel reconecta com backoff exponencial +
+  *heartbeat* e enfileira comandos enquanto estiver offline; erros de comando
+  voltam apenas para o painel de origem (com correlação de `id`).
+- **Exportar ata:** `GET /api/meeting/{id}/export` gera a ata/transcrição em
+  Markdown — disponível no botão **Exportar ata** do painel.
+- **CORS configurável** via `ALLOWED_ORIGINS` (libere só o painel em produção).
+- **Janelas de contexto** (chat e sentimento) configuráveis na persona
+  (`chat_context_minutes`, `sentiment_window_minutes`).
+
 ## Roadmap
 
 - **Fase 1:** captura → transcrição → painel, resumos rotativos, perguntas, riscos,

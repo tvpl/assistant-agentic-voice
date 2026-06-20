@@ -15,10 +15,16 @@ import type {
   TranscriptLine,
 } from "./types";
 
+export type ConnStatus = "connecting" | "connected" | "reconnecting" | "offline";
+
 interface AppState {
   connected: boolean;
+  connStatus: ConnStatus;
   mode: Mode;
   state: AIState;
+  busy: boolean; // IA processando algo
+  pendingKind: string | null; // qual ação do painel está aguardando resposta
+  meetingId: number | null;
   transcript: TranscriptLine[];
   summaries: { window: number | null; data: SummaryData }[];
   questions: QuestionItem[];
@@ -33,18 +39,34 @@ interface AppState {
   coaching: CoachingData | null;
   capturing: boolean;
   error: string | null;
+  toast: string | null;
 
   setConnected: (v: boolean) => void;
+  setConnStatus: (s: ConnStatus) => void;
+  setMeetingId: (id: number | null) => void;
+  markPending: (kind: string) => void;
   applyEvent: (ev: ServerEvent) => void;
   pushChat: (line: ChatLine) => void;
   clearProposal: () => void;
   clearError: () => void;
+  setToast: (msg: string) => void;
+  clearToast: () => void;
 }
+
+const SAVED_LABEL: Record<string, string> = {
+  question: "Pergunta salva!",
+  insight: "Insight salvo!",
+  decision: "Decisão salva!",
+};
 
 export const useStore = create<AppState>((set) => ({
   connected: false,
+  connStatus: "connecting",
   mode: "copilot",
   state: "idle",
+  busy: false,
+  pendingKind: null,
+  meetingId: null,
   transcript: [],
   summaries: [],
   questions: [],
@@ -59,11 +81,18 @@ export const useStore = create<AppState>((set) => ({
   coaching: null,
   capturing: false,
   error: null,
+  toast: null,
 
-  setConnected: (v) => set({ connected: v }),
+  setConnected: (v) =>
+    set({ connected: v, connStatus: v ? "connected" : "reconnecting" }),
+  setConnStatus: (s) => set({ connStatus: s, connected: s === "connected" }),
+  setMeetingId: (id) => set({ meetingId: id }),
+  markPending: (kind) => set({ pendingKind: kind, busy: true }),
   pushChat: (line) => set((s) => ({ chat: [...s.chat, line] })),
   clearProposal: () => set({ proposal: null }),
   clearError: () => set({ error: null }),
+  setToast: (msg) => set({ toast: msg }),
+  clearToast: () => set({ toast: null }),
 
   applyEvent: (ev) =>
     set((s) => {
@@ -75,8 +104,15 @@ export const useStore = create<AppState>((set) => ({
         switch (ev.type) {
           case "mode":
             return { mode: ev.mode };
-          case "state":
-            return { state: ev.state };
+          case "state": {
+            const busy = ev.state === "processing";
+            return {
+              state: ev.state,
+              busy,
+              // Ao voltar de "processing", encerra o indicador da ação pendente.
+              pendingKind: busy ? s.pendingKind : null,
+            };
+          }
           case "transcript":
             return {
               transcript: [
@@ -123,8 +159,11 @@ export const useStore = create<AppState>((set) => ({
             return { coaching: ev.data };
           case "capture":
             return { capturing: ev.active };
+          case "saved":
+            return { toast: SAVED_LABEL[ev.kind] ?? "Salvo!" };
           case "error":
-            return { error: ev.message };
+            // Erro encerra qualquer indicador de carregamento pendente.
+            return { error: ev.message, busy: false, pendingKind: null };
           default:
             return {};
         }

@@ -49,6 +49,31 @@ async def test_generate_json_extracts_embedded_object(persona, settings):
     assert data["y"] == 2
 
 
+class SequenceProvider(LLMProvider):
+    """Provedor de teste que devolve respostas em sequência (sem rede)."""
+
+    def __init__(self, persona, settings, replies: list[str]) -> None:
+        super().__init__(persona, settings)
+        self.replies = list(replies)
+
+    async def complete(self, system, messages, tools=None) -> LLMResponse:
+        return LLMResponse(text=self.replies.pop(0))
+
+
+async def test_generate_json_retries_on_invalid(persona, settings):
+    # 1ª resposta inválida → faz auto-correção e usa a 2ª (válida).
+    prov = SequenceProvider(persona, settings, ["isto não é json", '{"ok": true}'])
+    data = await prov.generate_json("sys", "x")
+    assert data == {"ok": True}
+    assert prov.replies == []  # consumiu as duas
+
+
+async def test_generate_json_fallback_raw_after_retry(persona, settings):
+    prov = SequenceProvider(persona, settings, ["nada", "ainda nada"])
+    data = await prov.generate_json("sys", "x")
+    assert "_raw" in data
+
+
 def test_toolspec_shape():
     spec = ToolSpec(name="t", description="d", input_schema={"type": "object"})
     assert spec.name == "t"
