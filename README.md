@@ -1,0 +1,135 @@
+# AI Meeting Agent — assistente agêntica de voz para reuniões
+
+Uma IA conversacional **agêntica** que entra em reuniões (Teams, Slack, Meet, Zoom, podcast),
+**escuta em tempo real**, atua como **copiloto privado** (resumos, insights, riscos e perguntas
+sugeridas) e — opcionalmente — como **participante por voz**. Personalidade, conhecimento e
+nível de participação são configurados por um **template** (`personas/default.yaml`).
+
+Sem depender de plataforma paga: a captura é do **áudio do seu sistema** + microfone, a
+transcrição é **local e grátis** (`faster-whisper`), e o raciocínio usa **um único modelo** —
+**Anthropic (Claude)** ou **OpenAI (GPT)**, agnóstico via configuração.
+
+> **Como funciona sem plataforma:** capturamos o que sai pela saída de som do seu computador
+> (loopback) + seu microfone. Como isso é só o áudio que já toca no PC, funciona em **qualquer**
+> plataforma de reunião, sem bot/integração paga. Por isso, a **captura ao vivo roda na sua
+> máquina local** (a que está na reunião). O backend/painel pode rodar local ou num servidor.
+
+## Arquitetura
+
+```
+Áudio do sistema + microfone
+   → VAD + faster-whisper (transcrição local)
+   → Backend FastAPI  ⇄ WebSocket ⇄  Painel React
+   → Motor agêntico (resumir, perguntas, riscos, decisões, memória)
+   → LLMProvider (Anthropic | OpenAI)  +  Memória (SQLite / vetorial)
+   → (Fase 3) TTS local (Piper) → cabo de áudio virtual → fala na reunião
+```
+
+| Camada | Tecnologia |
+|---|---|
+| Backend | Python 3.11, FastAPI, WebSocket |
+| Transcrição | faster-whisper (local, grátis) |
+| Modelo de IA | Claude **ou** GPT (abstração de provedor) |
+| Memória | SQLite (+ vetorial na Fase 2) |
+| Voz (saída) | Piper TTS (Fase 3) |
+| Painel | React + TypeScript + Vite + Tailwind |
+
+## Pré-requisitos
+
+- Python 3.11+ e Node 20+
+- Uma API key: `ANTHROPIC_API_KEY` **ou** `OPENAI_API_KEY`
+- Para captura/transcrição local: dependências de áudio (extra `audio`) e `ffmpeg`
+- Para voz na reunião (Fase 3): um **cabo de áudio virtual**
+  (Windows: VB-Cable · macOS: BlackHole · Linux: PulseAudio null-sink)
+
+## Como rodar (local)
+
+### 1) Backend
+```bash
+cd backend
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"               # núcleo (texto). Extras opcionais abaixo:
+#   ".[audio]"  → captura + transcrição local (faster-whisper, soundcard)
+#   ".[memory]" → memória de longo prazo vetorial (lancedb + embeddings)
+#   ".[voice]"  → fala na reunião (Piper TTS)
+cp ../.env.example .env               # edite e coloque sua API key
+uvicorn app.main:app --reload --port 8000
+```
+
+### 2) Frontend
+```bash
+cd frontend
+npm install
+npm run dev        # abre http://localhost:5173 (proxy para o backend em :8000)
+```
+
+Abra **http://localhost:5173**. Você pode testar **sem áudio**: digite falas no campo da
+transcrição e use os botões *Resumir*, *Sugerir perguntas*, *Riscos*. Para usar áudio real,
+clique em **🎙 Iniciar captura** (requer o extra `audio` e estar na máquina da reunião).
+
+### Deploy (Docker)
+```bash
+cp .env.example backend/.env   # configure a API key
+docker compose up --build      # painel em http://localhost:8080
+```
+
+## Configurar a IA (persona)
+
+Edite `backend/personas/default.yaml` para definir **nome, tom, valores, especialidades,
+opiniões, limites**, intervalo de resumo, gatilhos de auto-intervenção e o **provedor/modelo**.
+Para usar OpenAI em vez de Claude, basta `model.provider: openai` e `model.name: gpt-4o`
+(ou definir `LLM_PROVIDER`/`LLM_MODEL` no `.env`).
+
+## Modos de operação
+
+- **Silenciosa** — só escuta e transcreve.
+- **Copiloto** — envia insights/resumos/perguntas **apenas para você** (a IA não fala).
+- **Participante** — pode **falar na reunião** mediante autorização.
+- **Auto-intervenção** — emite **alertas proativos** ao detectar riscos graves/contradições
+  (texto). Pode também *propor* uma fala automaticamente, mas **falar exige sua autorização**.
+
+## Memória de longo prazo (Fase 2)
+
+A IA persiste resumos, insights, decisões e atas em `backend/data/memory.db` (SQLite) e
+recupera contexto relevante para enriquecer respostas. Com o extra `memory` instalado, a busca
+é **semântica** (lancedb + embeddings locais); sem ele, há **fallback por palavra-chave**.
+Para dar conhecimento próprio à IA, liste arquivos (PDF/MD/TXT) em `knowledge_base.paths` no
+`personas/default.yaml` — eles são ingeridos na inicialização.
+
+## Voz na reunião (Fase 3) — só com autorização
+
+1. Instale o extra: `pip install -e ".[voice]"` e baixe uma voz Piper (.onnx) para
+   `backend/models/piper/` (ex.: `pt_BR-faber-medium` em
+   [piper-voices](https://huggingface.co/rhasspy/piper-voices)); aponte `TTS_MODEL_PATH`.
+2. Instale um **cabo de áudio virtual** e selecione-o como **microfone** na reunião:
+   Windows → VB-Cable · macOS → BlackHole · Linux → `pactl load-module module-null-sink`.
+   Aponte `TTS_OUTPUT_DEVICE` para esse cabo.
+3. No painel (modo *Participante*/*Auto*): clique em **Propor resposta/pergunta/comentário** →
+   a IA redige a fala → você **revisa/edita** → **Autorizar e falar**. Sem modelo/dispositivo,
+   a fala é gravada como WAV em `backend/data/` (dry-run), útil para testar.
+
+## Análise e dashboard executivo (Fase 4)
+
+Na **Reunião ao vivo**, além de resumos e perguntas, a IA produz **sentimento/clima**, **score de
+qualidade** (clareza, decisões, foco, participação, próximos passos) e **coaching** de
+apresentação — sob demanda nos botões e automaticamente no resumo rotativo. A aba **Dashboard
+executivo** agrega o histórico entre reuniões (da memória): média de scores, tendência de
+sentimento, decisões, temas recorrentes e lista de reuniões — via `GET /api/dashboard`.
+
+## Roadmap
+
+- **Fase 1:** captura → transcrição → painel, resumos rotativos, perguntas, riscos,
+  chat privado com a IA, persona configurável, provedor Anthropic/OpenAI. ✅
+- **Fase 2:** memória de longo prazo (SQLite + vetorial), ingestão de PDFs/notas, resumo
+  final/ata, auto-intervenção em texto. ✅
+- **Fase 3:** voz (Piper TTS) + cabo de áudio virtual, fluxo "propor → autorizar → falar". ✅
+- **Fase 4:** análise de sentimento, score de qualidade, coaching/participação e **dashboard
+  executivo** (histórico entre reuniões: decisões, temas recorrentes, tendências). ✅
+
+## Testes
+
+```bash
+cd backend && source .venv/bin/activate && pytest      # testes do backend
+cd frontend && npm test                                # testes do store (vitest)
+cd frontend && npm run build                           # checagem de tipos + build
+```

@@ -1,0 +1,56 @@
+"""Provedor Anthropic (Claude)."""
+from __future__ import annotations
+
+from typing import Any
+
+from ..config import Persona, Settings
+from .base import LLMProvider, LLMResponse, Message, ToolCall, ToolSpec
+
+
+class AnthropicProvider(LLMProvider):
+    def __init__(self, persona: Persona, settings: Settings) -> None:
+        super().__init__(persona, settings)
+        if not settings.anthropic_api_key:
+            raise RuntimeError(
+                "ANTHROPIC_API_KEY não configurada. Defina no .env ou use LLM_PROVIDER=openai."
+            )
+        # Import tardio para não exigir o SDK quando se usa outro provedor.
+        from anthropic import AsyncAnthropic
+
+        self._client = AsyncAnthropic(api_key=settings.anthropic_api_key)
+
+    async def complete(
+        self,
+        system: str,
+        messages: list[Message],
+        tools: list[ToolSpec] | None = None,
+    ) -> LLMResponse:
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "max_tokens": self.max_tokens,
+            "temperature": self.temperature,
+            "system": system,
+            "messages": [{"role": m.role, "content": m.content} for m in messages],
+        }
+        if tools:
+            kwargs["tools"] = [
+                {
+                    "name": t.name,
+                    "description": t.description,
+                    "input_schema": t.input_schema,
+                }
+                for t in tools
+            ]
+
+        resp = await self._client.messages.create(**kwargs)
+
+        text_parts: list[str] = []
+        tool_calls: list[ToolCall] = []
+        for block in resp.content:
+            if block.type == "text":
+                text_parts.append(block.text)
+            elif block.type == "tool_use":
+                tool_calls.append(
+                    ToolCall(id=block.id, name=block.name, arguments=dict(block.input))
+                )
+        return LLMResponse(text="".join(text_parts), tool_calls=tool_calls)

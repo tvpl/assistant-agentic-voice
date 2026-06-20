@@ -1,0 +1,23 @@
+# Deploy "servidor": backend (IA + API/WS) + frontend (painel via nginx).
+# OBS.: a captura de áudio AO VIVO roda na sua máquina local (a que está na
+# reunião), não no container. Use o compose para hospedar o painel/cérebro e,
+# se quiser, transmitir áudio do cliente local para este backend.
+services:
+  backend:
+    build: ./backend
+    env_file: ./backend/.env
+    volumes:
+      - ./backend/personas:/app/personas
+      - meeting_data:/app/data
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+
+volumes:
+  meeting_data:
