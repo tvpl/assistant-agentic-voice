@@ -288,6 +288,71 @@ de cor — hoje cores são hardcoded em Tailwind), migrações **Alembic** (sche
 cross-encoder, **agenda/pacing/templates** de reunião, **E2E Playwright** (precisa
 de browsers no CI). Streaming de TTS por sentença é parcial.
 
+## 12. Decisões de arquitetura (e por quê)
+
+- **LLM atrás de `LLMProvider`** (`llm/base.py`): trocar Anthropic↔OpenAI é só
+  config; nenhum chamador conhece o SDK. Resiliência/métricas/streaming ficam na
+  base, providers só implementam `_complete_once`/`stream`.
+- **Lock não-reentrante no engine** (`self._lock`): serializa as transições de
+  estado (evita dois `make_*` pisando no `state`). O `_rolling_loop` **não** segura
+  o lock — chama os `make_*` que travam individualmente. Assim comandos do usuário
+  podem intercalar entre os sub-passos do ciclo e não há deadlock.
+- **Backend é fonte de verdade da transcrição**: ao conectar, o WS manda
+  `transcript_history` (o store **substitui** a lista). O `persist` do front não
+  guarda `transcript`. Evita duplicação/divergência entre localStorage e servidor.
+- **Erro direcionado vs. resultado em broadcast**: erros de comando voltam só ao
+  painel de origem (com `id`); resultados vão a todos (multi-painel coerente).
+- **Deps pesadas = extras com import tardio + fallback** (audio/memory/voice/
+  integrations): o servidor sobe em qualquer ambiente (CI/headless) e degrada com
+  elegância (ex.: VAD→RMS, vetorial→keyword, TTS→dry-run WAV).
+- **JSON tolerante + `schemas.coerce`**: LLMs erram formato; auto-corrige 1x,
+  cai em `{"_raw":...}` no pior caso, e a UI nunca recebe campo faltando.
+- **Auth via middleware HTTP, não dependency app-level**: dependency de app
+  **vaza para o WebSocket** e quebra a injeção (Request vs WebSocket). REST usa
+  middleware (header/query); WS valida `?key=` manualmente.
+- **Estado do front = Zustand + um único `applyEvent`**: um só ponto traduz
+  eventos→estado; trivial de testar (ver `store.test.ts`).
+- **Métricas/custo acumulados no `LLMProvider`**: independem de quem chamou; o
+  engine só lê via `usage_metrics()`.
+- **Efêmero opt-in / persistência default-on**: privacidade sem quebrar o uso atual.
+
+## 13. Exemplos de payload dos eventos
+
+Representativos (campos completos no §10 e em `types.ts`). Todos trafegam como
+JSON pelo WebSocket; `error` pode trazer `id` de correlação.
+
+```jsonc
+{"type":"mode","mode":"copilot"}
+{"type":"state","state":"processing"}            // idle|listening|processing|speaking|waiting
+{"type":"transcript","speaker":"Participantes","text":"Vamos lançar em julho.","ts":1718900000.12}
+{"type":"transcript_partial","speaker":"Você","text":"acho que dev"}   // linha "ao vivo"
+{"type":"transcript_history","segments":[{"speaker":"Você","text":"oi","ts":1718900000.1}]}
+{"type":"summary","window_minutes":5,"data":{"temas":["preços"],"decisoes":["adiar lançamento"],"duvidas":[],"proximos_passos":["validar com jurídico"],"resumo":"Discussão sobre..."}}
+{"type":"questions","audience":"apresentador","data":{"perguntas":[{"pergunta":"Qual o orçamento?","motivo":"expõe risco"}]}}
+{"type":"insights","data":{"riscos":[{"item":"prazo apertado","severidade":"alta","ts":1718900012.0}],"contradicoes":[],"oportunidades":["parceria X"],"informacoes_faltantes":[]}}
+{"type":"action_items","data":{"acoes":[{"acao":"enviar proposta","responsavel":"Ana","prazo":"sexta"}]}}
+{"type":"sentiment","data":{"clima":"tenso","score":0.35,"resumo":"Há desacordo sobre prazo","por_falante":[{"falante":"Você","clima":"neutro"}],"tensoes":["discussão sobre escopo"]}}
+{"type":"score","data":{"nota_geral":72,"dimensoes":{"clareza":70,"decisoes":60,"foco":80,"participacao":75,"proximos_passos":75},"justificativa":"Boa, faltou fechar decisões","melhorias":["definir responsáveis"]}}
+{"type":"coaching","data":{"apresentacao":{"ritmo":"adequado","clareza":"boa","pontos_fortes":["objetividade"],"a_melhorar":["resumir no fim"]},"participantes":[{"nome":"João","observacao":"participou pouco"}]}}
+{"type":"final_summary","data":{"resumo_executivo":"...","decisoes":["..."],"proximas_acoes":[{"acao":"...","responsavel":"Ana"}],"riscos":["..."],"oportunidades":["..."],"perguntas_futuras":["..."],"pendencias":["..."],"score":{"nota_geral":72}}}
+{"type":"intervention","riscos":[{"item":"...","severidade":"alta"}],"contradicoes":["A diz X, B diz não-X"],"data":{/* InsightsOut completo */}}
+{"type":"chat","role":"assistant","text":"Resposta completa (sem streaming)."}
+{"type":"chat_delta","text":"Olá"}                 // vários, em sequência
+{"type":"chat_done","text":"Olá, tudo bem?"}       // fecha o streaming
+{"type":"speech_proposal","text":"Acho que devemos validar o prazo.","kind":"comentar"}  // responder|perguntar|comentar
+{"type":"speaking","text":"Acho que devemos validar o prazo."}
+{"type":"speech_cancelled"}
+{"type":"capture","active":true}
+{"type":"saved","kind":"question"}                 // -> toast "Pergunta salva!"
+{"type":"budget_warning","cost_usd":1.23,"budget_usd":1.00}
+{"type":"error","message":"Falha ao executar comando: ...","id":"c5"}
+```
+
+Comandos (painel→backend) seguem `{"command":"...","id":"c5",...}`, ex.:
+`{"command":"request_summary","last_minutes":5,"id":"c5"}`,
+`{"command":"set_mode","mode":"participant"}`,
+`{"command":"authorize_speech","text":"texto editado"}`.
+
 ---
 
 _Mantém este arquivo atualizado quando mudar arquitetura, comandos, eventos ou
