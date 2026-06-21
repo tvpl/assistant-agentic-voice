@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, AsyncIterator
 
 from ..config import Persona, Settings
-from .base import LLMProvider, LLMResponse, Message, ToolCall, ToolSpec
+from .base import LLMProvider, LLMResponse, Message, ToolCall, ToolSpec, Usage
 
 
 class OpenAIProvider(LLMProvider):
@@ -19,7 +19,7 @@ class OpenAIProvider(LLMProvider):
 
         self._client = AsyncOpenAI(api_key=settings.openai_api_key)
 
-    async def complete(
+    async def _complete_once(
         self,
         system: str,
         messages: list[Message],
@@ -58,4 +58,29 @@ class OpenAIProvider(LLMProvider):
                 args = {}
             tool_calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=args))
 
-        return LLMResponse(text=choice.content or "", tool_calls=tool_calls)
+        u = getattr(resp, "usage", None)
+        usage = Usage(
+            input_tokens=getattr(u, "prompt_tokens", 0) or 0,
+            output_tokens=getattr(u, "completion_tokens", 0) or 0,
+        )
+        return LLMResponse(text=choice.content or "", tool_calls=tool_calls, usage=usage)
+
+    async def stream(
+        self, system: str, messages: list[Message]
+    ) -> AsyncIterator[str]:
+        oai_messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
+        oai_messages += [{"role": m.role, "content": m.content} for m in messages]
+        stream = await self._client.chat.completions.create(
+            model=self.model,
+            max_tokens=self.max_tokens,
+            temperature=self.temperature,
+            messages=oai_messages,
+            stream=True,
+        )
+        self.total_calls += 1
+        async for chunk in stream:
+            if not chunk.choices:
+                continue
+            delta = chunk.choices[0].delta.content
+            if delta:
+                yield delta

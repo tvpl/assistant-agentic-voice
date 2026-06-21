@@ -44,6 +44,8 @@ behavior:
   # silent | copilot | participant | auto
   default_mode: "copilot"
   summary_interval_minutes: 5     # resumo rotativo: 5, 10 ou 15
+  chat_context_minutes: 15        # janela de contexto no chat privado
+  sentiment_window_minutes: 10    # trecho analisado no sentimento/clima
   # Gatilhos para auto-intervenção (Fase 2/3). 0..1 — quanto maior, mais cauteloso.
   intervention_threshold: 0.7
   intervention_triggers:

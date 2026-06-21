@@ -14,6 +14,10 @@ transcrição é **local e grátis** (`faster-whisper`), e o raciocínio usa **u
 > plataforma de reunião, sem bot/integração paga. Por isso, a **captura ao vivo roda na sua
 > máquina local** (a que está na reunião). O backend/painel pode rodar local ou num servidor.
 
+> 🤖 **Vai mexer no código (humano ou IA)?** Leia o **[`AGENTE.md`](AGENTE.md)** — mapa do
+> repositório, onde cada coisa vive, convenções e receitas para adicionar comandos, eventos,
+> ferramentas e painéis sem quebrar nada.
+
 ## Arquitetura
 
 ```
@@ -33,6 +37,43 @@ transcrição é **local e grátis** (`faster-whisper`), e o raciocínio usa **u
 | Memória | SQLite (+ vetorial na Fase 2) |
 | Voz (saída) | Piper TTS (Fase 3) |
 | Painel | React + TypeScript + Vite + Tailwind |
+
+## Estrutura do projeto
+
+```
+backend/
+  app/
+    main.py          # FastAPI: REST + WebSocket, dispatch de comandos, auth/rate-limit
+    config.py        # Settings (.env) + persona (YAML)
+    modes.py         # enums Mode e AIState
+    logging_config.py
+    ratelimit.py     # token bucket por conexão
+    agent/
+      engine.py      # MeetingEngine: estado da reunião + orquestração
+      tools.py       # ferramentas de análise (resumo, riscos, action items…)
+      prompts.py     # system prompt a partir da persona
+      schemas.py     # validação pydantic das saídas das tools
+    llm/             # base.py (contrato + resiliência + métricas) + providers
+    memory/          # store.py (SQLite + vetorial) + ingest.py (chunking)
+    stt/whisper_stt.py
+    tts/piper_tts.py
+    audio/           # capture.py (loopback+mic) + vad.py
+    integrations/    # notion_export.py
+  personas/default.yaml
+  tests/             # pytest (test_*.py, um por leva/área)
+frontend/
+  src/
+    App.tsx          # shell: abas, banners, layout
+    store.ts         # Zustand: estado + applyEvent (reducer dos eventos do WS)
+    ws.ts            # cliente WebSocket (reconexão/heartbeat/fila)
+    api.ts           # authFetch / withKey
+    types.ts         # contratos (ServerEvent etc.)
+    components/      # UI (Controls, Panels, Transcript, Chat, Dashboard…)
+.github/workflows/ci.yml
+docker-compose.yml
+```
+
+Detalhe completo (funções-chave, fluxo de dados, receitas de mudança) no **[`AGENTE.md`](AGENTE.md)**.
 
 ## Pré-requisitos
 
@@ -116,6 +157,54 @@ apresentação — sob demanda nos botões e automaticamente no resumo rotativo.
 executivo** agrega o histórico entre reuniões (da memória): média de scores, tendência de
 sentimento, decisões, temas recorrentes e lista de reuniões — via `GET /api/dashboard`.
 
+## Robustez e observabilidade
+
+O sistema foi endurecido para uso real:
+
+- **Chamadas de LLM resilientes:** timeout por chamada e *retry* com backoff
+  exponencial (`LLM_TIMEOUT_S`, `LLM_MAX_RETRIES`); JSON inválido é
+  auto-corrigido com uma tentativa extra antes de qualquer fallback.
+- **Observabilidade:** logging estruturado (`LOG_LEVEL`) e métricas de uso do
+  LLM (tokens/latência) em `GET /api/metrics` e em `GET /api/health`.
+- **Tempo real confiável:** o painel reconecta com backoff exponencial +
+  *heartbeat* e enfileira comandos enquanto estiver offline; erros de comando
+  voltam apenas para o painel de origem (com correlação de `id`).
+- **Exportar ata:** `GET /api/meeting/{id}/export` gera a ata/transcrição em
+  Markdown — disponível no botão **Exportar ata** do painel.
+- **Publicar no Notion (opcional):** `POST /api/meeting/{id}/export/notion`
+  cria a ata como página no Notion (botão **Enviar ao Notion**). Requer o extra
+  `integrations` e `NOTION_API_KEY`/`NOTION_PARENT_PAGE_ID`.
+- **Transcrição persistente:** os trechos são salvos no SQLite; ao reiniciar, a
+  reunião recente é **retomada** e novos painéis/reconexões recebem o histórico.
+- **Busca híbrida na memória:** combina recuperação semântica + por palavra-chave.
+- **Auto-intervenção configurável:** `intervention_triggers` na persona controlam
+  de fato quando a IA alerta (riscos, contradições, oportunidades, etc.).
+- **CORS configurável** via `ALLOWED_ORIGINS` (libere só o painel em produção).
+- **Janelas de contexto** (chat e sentimento) configuráveis na persona
+  (`chat_context_minutes`, `sentiment_window_minutes`).
+- **CI:** GitHub Actions roda `ruff`, `pytest`, `eslint`, `vitest` e o build.
+
+## Captura, IA agêntica e conhecimento
+
+- **Captura melhor:** VAD (`webrtcvad`, com fallback de energia), **transcrição
+  incremental** (texto ao vivo) e **gate de eco** (mic silenciado enquanto a IA
+  fala). `WHISPER_BEAM_SIZE`/`WHISPER_LANGUAGE` configuráveis.
+- **Privacidade:** modo **efêmero** (`EPHEMERAL`, nada em disco), **auth** opcional
+  por API key, rate limiting e **alerta de custo** por reunião.
+- **IA que fecha o ciclo:** saídas validadas por schema, **action items** em tempo
+  real (com dedup) e **citações** ligando riscos ao trecho de origem.
+- **Agêntico + streaming:** chat com resposta **token a token** e botão
+  **"Analisar (agente)"** em que o modelo decide quais análises rodar.
+- **Base de conhecimento:** aba **Conhecimento** para adicionar/remover documentos
+  (`/api/kb`), busca **híbrida** e chunking consciente de sentenças.
+- **UX:** transcrição **virtualizada** com busca, **ata in-app** (modal), tema
+  escuro com foco/contraste acessíveis e persistência de sessão.
+
+> **Itens deixados para uma leva futura** (grandes ou de baixo valor agora):
+> i18n PT/EN/ES, tema claro (requer refatorar tokens de cor), migrações Alembic,
+> re-ranking por cross-encoder, agenda/pacing/templates de reunião e E2E
+> (Playwright). Ver `roadmap` abaixo.
+
 ## Roadmap
 
 - **Fase 1:** captura → transcrição → painel, resumos rotativos, perguntas, riscos,
@@ -126,10 +215,19 @@ sentimento, decisões, temas recorrentes e lista de reuniões — via `GET /api/
 - **Fase 4:** análise de sentimento, score de qualidade, coaching/participação e **dashboard
   executivo** (histórico entre reuniões: decisões, temas recorrentes, tendências). ✅
 
-## Testes
+## Testes e qualidade
 
 ```bash
-cd backend && source .venv/bin/activate && pytest      # testes do backend
-cd frontend && npm test                                # testes do store (vitest)
-cd frontend && npm run build                           # checagem de tipos + build
+# Backend
+cd backend && source .venv/bin/activate
+ruff check .                                            # lint
+pytest                                                  # testes
+
+# Frontend
+cd frontend
+npm run lint                                            # eslint
+npm test                                                # vitest (store + componentes)
+npm run build                                           # checagem de tipos (tsc) + build
 ```
+
+O mesmo conjunto roda no CI (`.github/workflows/ci.yml`) a cada push/PR.

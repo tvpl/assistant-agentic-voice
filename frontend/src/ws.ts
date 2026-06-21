@@ -4,45 +4,88 @@ import type { ServerEvent } from "./types";
 
 function wsUrl(): string {
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  return `${proto}://${location.host}/ws`;
+  const key = useStore.getState().apiKey;
+  const q = key ? `?key=${encodeURIComponent(key)}` : "";
+  return `${proto}://${location.host}/ws${q}`;
 }
 
-/** Conecta ao WebSocket, aplica eventos no store e expõe um `send`. */
+const BASE_DELAY = 1500;
+const MAX_DELAY = 15000;
+const HEARTBEAT_MS = 25000;
+
+/** Conecta ao WebSocket com reconexão resiliente e expõe um `send` com fila. */
 export function useMeetingSocket() {
   const ref = useRef<WebSocket | null>(null);
-  const applyEvent = useStore((s) => s.applyEvent);
-  const setConnected = useStore((s) => s.setConnected);
+  const queue = useRef<string[]>([]);
+  const seq = useRef(0);
+  const setConnStatus = useStore((s) => s.setConnStatus);
 
   useEffect(() => {
     let alive = true;
-    let socket: WebSocket;
+    let attempts = 0;
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const flush = () => {
+      const sock = ref.current;
+      if (!sock || sock.readyState !== WebSocket.OPEN) return;
+      while (queue.current.length) sock.send(queue.current.shift()!);
+    };
 
     const connect = () => {
-      socket = new WebSocket(wsUrl());
+      setConnStatus(attempts === 0 ? "connecting" : "reconnecting");
+      const socket = new WebSocket(wsUrl());
       ref.current = socket;
-      socket.onopen = () => setConnected(true);
-      socket.onclose = () => {
-        setConnected(false);
-        if (alive) setTimeout(connect, 1500); // reconexão simples
+
+      socket.onopen = () => {
+        attempts = 0;
+        setConnStatus("connected");
+        flush();
+        heartbeat = setInterval(() => {
+          if (socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({ command: "ping" }));
+          }
+        }, HEARTBEAT_MS);
       };
+
+      socket.onclose = () => {
+        if (heartbeat) clearInterval(heartbeat);
+        if (!alive) return;
+        setConnStatus("reconnecting");
+        const delay = Math.min(BASE_DELAY * 2 ** attempts, MAX_DELAY);
+        attempts += 1;
+        reconnectTimer = setTimeout(connect, delay);
+      };
+
       socket.onmessage = (e) => {
         try {
-          applyEvent(JSON.parse(e.data) as ServerEvent);
-        } catch {
-          /* ignore */
+          useStore.getState().applyEvent(JSON.parse(e.data) as ServerEvent);
+        } catch (err) {
+          console.warn("WS: mensagem inválida ignorada", err);
         }
       };
     };
+
     connect();
 
     return () => {
       alive = false;
-      socket?.close();
+      if (heartbeat) clearInterval(heartbeat);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      ref.current?.close();
     };
-  }, [applyEvent, setConnected]);
+  }, [setConnStatus]);
 
+  /** Envia um comando; anexa um id de correlação e enfileira se offline. */
   const send = (msg: Record<string, unknown>) => {
-    ref.current?.send(JSON.stringify(msg));
+    const withId = { id: `c${++seq.current}`, ...msg };
+    const payload = JSON.stringify(withId);
+    const sock = ref.current;
+    if (sock && sock.readyState === WebSocket.OPEN) {
+      sock.send(payload);
+    } else {
+      queue.current.push(payload);
+    }
   };
 
   return { send };

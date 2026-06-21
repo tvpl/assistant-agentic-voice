@@ -2,16 +2,24 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from pydantic import BaseModel
 
 from .agent.engine import MeetingEngine
 from .config import get_persona, get_settings
+from .logging_config import get_logger, setup_logging
 from .memory.store import MemoryStore
 from .modes import AIState, Mode
+from .ratelimit import TokenBucket
+
+logger = get_logger("api")
 
 
 class ConnectionManager:
@@ -44,14 +52,44 @@ manager = ConnectionManager()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    setup_logging(settings.log_level)
     persona = get_persona()
+    logger.info(
+        "Iniciando AI Meeting Agent — persona=%s provider=%s model=%s",
+        persona.name,
+        persona.model.provider,
+        persona.model.name,
+    )
+    # Aviso claro se a API key do provedor escolhido estiver ausente.
+    key = (
+        settings.anthropic_api_key
+        if persona.model.provider == "anthropic"
+        else settings.openai_api_key
+    )
+    if not key:
+        logger.warning(
+            "API key de %s ausente — chamadas de LLM vão falhar até configurar o .env",
+            persona.model.provider,
+        )
     app.state.settings = settings
     app.state.persona = persona
-    app.state.memory = MemoryStore(settings.data_dir)
+    app.state.memory = MemoryStore(settings.data_dir, ephemeral=settings.ephemeral)
+    if settings.ephemeral:
+        logger.info("Modo efêmero ativo — nada será persistido em disco.")
     app.state.engine = MeetingEngine(
         persona, settings, emit=manager.broadcast, memory=app.state.memory
     )
-    app.state.engine.meeting_id = app.state.memory.start_meeting()
+    # Retoma a reunião mais recente (se recente e com transcrição) — sobrevive a
+    # restart. Caso contrário, inicia uma nova.
+    RESUME_WINDOW_S = 12 * 3600
+    last = app.state.memory.latest_meeting()
+    segs = app.state.memory.segments_for_meeting(last["id"]) if last else []
+    if last and segs and (time.time() - last["started_at"]) < RESUME_WINDOW_S:
+        app.state.engine.meeting_id = last["id"]
+        app.state.engine.load_transcript(segs)
+        logger.info("Retomando reunião #%s (%d segmentos)", last["id"], len(segs))
+    else:
+        app.state.engine.meeting_id = app.state.memory.start_meeting()
     app.state.capture = None  # AudioCapture, criado sob demanda
 
     # Ingestão da base de conhecimento configurada na persona.
@@ -62,9 +100,10 @@ async def lifespan(app: FastAPI):
 
             chunks = ingest_paths(paths)
             if chunks:
-                app.state.memory.add_documents(chunks, source="knowledge_base")
+                n = app.state.memory.add_documents(chunks, source="knowledge_base")
+                logger.info("Base de conhecimento ingerida: %d trecho(s)", n)
         except Exception:
-            pass
+            logger.exception("Falha ao ingerir a base de conhecimento")
 
     await app.state.engine.start_rolling_summary()
     yield
@@ -72,12 +111,27 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="AI Meeting Agent", version="0.1.0", lifespan=lifespan)
+_origins = [o.strip() for o in get_settings().allowed_origins.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_origins or ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def api_key_middleware(request: Request, call_next):
+    """Auth opcional do REST: se `api_key` estiver definida, exige X-API-Key
+    (header) ou `?key=` (query, p/ downloads). Não afeta o WebSocket."""
+    key = get_settings().api_key
+    if key:
+        provided = request.headers.get("x-api-key") or request.query_params.get("key")
+        if provided != key:
+            return JSONResponse(
+                {"detail": "API key inválida ou ausente."}, status_code=401
+            )
+    return await call_next(request)
 
 
 @app.get("/api/health")
@@ -94,12 +148,137 @@ async def health() -> dict[str, Any]:
         "capturing": app.state.capture is not None,
         "segments": len(engine.transcript),
         "meeting_id": engine.meeting_id,
+        "usage": engine.usage_metrics(),
+    }
+
+
+@app.get("/api/metrics")
+async def metrics() -> dict[str, Any]:
+    """Observabilidade: uso do LLM (tokens/latência) e tamanho da reunião atual."""
+    engine: MeetingEngine = app.state.engine
+    return {
+        "meeting_id": engine.meeting_id,
+        "segments": len(engine.transcript),
+        "mode": engine.mode.value,
+        "state": engine.state.value,
+        "llm": engine.usage_metrics(),
     }
 
 
 @app.get("/api/persona")
 async def persona_info() -> dict[str, Any]:
     return get_persona().model_dump()
+
+
+def _render_ata_markdown(meeting: dict[str, Any], final: dict[str, Any] | None,
+                         transcript: str) -> str:
+    """Monta a ata da reunião em Markdown a partir da memória + transcrição."""
+    started = datetime.fromtimestamp(meeting["started_at"]).strftime("%d/%m/%Y %H:%M")
+    title = meeting.get("title") or f"Reunião #{meeting['id']}"
+    out: list[str] = [f"# {title}", "", f"_{started}_", ""]
+
+    if final:
+        if final.get("resumo_executivo"):
+            out += ["## Resumo executivo", "", final["resumo_executivo"], ""]
+
+        def _bullets(header: str, items: Any) -> None:
+            items = items or []
+            if items:
+                out.append(f"## {header}")
+                out.append("")
+                for it in items:
+                    if isinstance(it, dict):  # ex.: próximas ações com responsável
+                        acao = it.get("acao") or it.get("item") or ""
+                        resp = it.get("responsavel")
+                        out.append(f"- {acao}" + (f" — **{resp}**" if resp else ""))
+                    else:
+                        out.append(f"- {it}")
+                out.append("")
+
+        _bullets("Decisões", final.get("decisoes"))
+        _bullets("Próximas ações", final.get("proximas_acoes"))
+        _bullets("Riscos", final.get("riscos"))
+        _bullets("Pendências", final.get("pendencias"))
+        _bullets("Perguntas futuras", final.get("perguntas_futuras"))
+
+        score = final.get("score")
+        if isinstance(score, dict) and score.get("nota_geral") is not None:
+            out += ["## Score de qualidade", "", f"**{score['nota_geral']}/100** — "
+                    f"{score.get('justificativa', '')}", ""]
+    else:
+        out += ["_Ata final ainda não gerada — exportando a transcrição._", ""]
+
+    if transcript.strip():
+        out += ["## Transcrição", "", "```", transcript, "```", ""]
+    return "\n".join(out)
+
+
+@app.get("/api/meeting/{meeting_id}/export")
+async def export_meeting(meeting_id: int, format: str = "md") -> Response:
+    """Exporta a ata/transcrição de uma reunião (Markdown)."""
+    mem: MemoryStore = app.state.memory
+    engine: MeetingEngine = app.state.engine
+    meeting = mem.get_meeting(meeting_id)
+    if not meeting:
+        return PlainTextResponse("Reunião não encontrada.", status_code=404)
+
+    finals = mem.notes_for_meeting(meeting_id, ["final"], limit=1)
+    final = finals[0]["payload"] if finals else None
+    # Inclui a transcrição ao vivo se for a reunião em andamento.
+    transcript = engine._transcript_text() if meeting_id == engine.meeting_id else ""
+
+    md = _render_ata_markdown(meeting, final, transcript)
+    filename = f"ata_reuniao_{meeting_id}.md"
+    return Response(
+        content=md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.post("/api/meeting/{meeting_id}/export/notion")
+async def export_meeting_notion(meeting_id: int) -> Response:
+    """Publica a ata da reunião como página no Notion (integração opcional)."""
+    settings = app.state.settings
+    if not settings.notion_api_key or not settings.notion_parent_page_id:
+        return JSONResponse(
+            {
+                "ok": False,
+                "message": "Notion não configurado. Defina NOTION_API_KEY e "
+                "NOTION_PARENT_PAGE_ID no .env (extra: pip install -e \".[integrations]\").",
+            },
+            status_code=400,
+        )
+    mem: MemoryStore = app.state.memory
+    engine: MeetingEngine = app.state.engine
+    meeting = mem.get_meeting(meeting_id)
+    if not meeting:
+        return JSONResponse({"ok": False, "message": "Reunião não encontrada."}, status_code=404)
+
+    finals = mem.notes_for_meeting(meeting_id, ["final"], limit=1)
+    final = finals[0]["payload"] if finals else None
+    transcript = engine._transcript_text() if meeting_id == engine.meeting_id else ""
+    md = _render_ata_markdown(meeting, final, transcript)
+    title = meeting.get("title") or f"Ata — Reunião #{meeting_id}"
+
+    try:
+        from .integrations.notion_export import publish_ata
+
+        url = await asyncio.get_running_loop().run_in_executor(
+            None,
+            publish_ata,
+            title,
+            md,
+            settings.notion_api_key,
+            settings.notion_parent_page_id,
+        )
+    except Exception as exc:
+        logger.exception("Falha ao publicar a ata no Notion")
+        return JSONResponse(
+            {"ok": False, "message": f"Falha ao publicar no Notion: {exc}"},
+            status_code=502,
+        )
+    return JSONResponse({"ok": True, "url": url})
 
 
 @app.get("/api/dashboard")
@@ -150,7 +329,55 @@ async def dashboard() -> dict[str, Any]:
         "sentiment_trend": sentiment_trend,
         "decisions": decisions[:20],
         "recurring_themes": [{"tema": t, "count": c} for t, c in themes],
+        "llm": app.state.engine.usage_metrics(),
     }
+
+
+# --- base de conhecimento ---------------------------------------------------
+class KbAdd(BaseModel):
+    text: str
+    title: str | None = None
+
+
+@app.get("/api/kb")
+async def kb_list() -> dict[str, Any]:
+    return {"documents": app.state.memory.list_documents(limit=100)}
+
+
+@app.post("/api/kb")
+async def kb_add(body: KbAdd) -> dict[str, Any]:
+    from .memory.ingest import chunk
+
+    chunks = chunk(body.text)
+    added = app.state.memory.add_documents(chunks, source="manual", title=body.title)
+    return {"added": added}
+
+
+@app.delete("/api/kb/{doc_id}")
+async def kb_delete(doc_id: int) -> dict[str, Any]:
+    return {"ok": app.state.memory.delete_document(doc_id)}
+
+
+# --- ciclo de vida da reunião ----------------------------------------------
+class MeetingStart(BaseModel):
+    title: str | None = None
+
+
+@app.post("/api/meeting/start")
+async def meeting_start(body: MeetingStart) -> dict[str, Any]:
+    engine: MeetingEngine = app.state.engine
+    engine.meeting_id = app.state.memory.start_meeting(body.title)
+    engine.reset_for_new_meeting()
+    await manager.broadcast({"type": "transcript_history", "segments": []})
+    await manager.broadcast({"type": "action_items", "data": {"acoes": []}})
+    logger.info("Nova reunião iniciada: #%s", engine.meeting_id)
+    return {"meeting_id": engine.meeting_id}
+
+
+@app.post("/api/meeting/end")
+async def meeting_end() -> dict[str, Any]:
+    await app.state.engine.make_final_summary()
+    return {"ok": True, "meeting_id": app.state.engine.meeting_id}
 
 
 async def handle_command(engine: MeetingEngine, msg: dict[str, Any]) -> None:
@@ -176,8 +403,12 @@ async def handle_command(engine: MeetingEngine, msg: dict[str, Any]) -> None:
         await engine.make_score()
     elif cmd == "request_coaching":
         await engine.make_coaching()
+    elif cmd == "request_action_items":
+        await engine.make_action_items()
     elif cmd == "chat":
-        await engine.chat(msg.get("text", ""))
+        await engine.chat_stream(msg.get("text", ""))
+    elif cmd == "agent_turn":
+        await engine.agent_turn()
     elif cmd == "propose_speech":
         await engine.propose_speech(msg.get("kind", "comentar"))
     elif cmd == "authorize_speech":
@@ -189,7 +420,9 @@ async def handle_command(engine: MeetingEngine, msg: dict[str, Any]) -> None:
     elif cmd == "stop_capture":
         await stop_capture()
     elif cmd == "save_note":
-        app.state.memory.save_note(None, msg.get("kind", "insight"), msg.get("payload", {}))
+        app.state.memory.save_note(
+            engine.meeting_id, msg.get("kind", "insight"), msg.get("payload", {})
+        )
         await manager.broadcast({"type": "saved", "kind": msg.get("kind", "insight")})
 
 
@@ -205,9 +438,10 @@ async def start_capture(engine: MeetingEngine) -> None:
         capture = AudioCapture(app.state.settings, transcriber)
         capture.start()
         app.state.capture = capture
+        engine._capture = capture  # habilita o gate de eco durante a fala da IA
         await engine.set_state(AIState.LISTENING)
         await manager.broadcast({"type": "capture", "active": True})
-        asyncio.create_task(capture.run(engine.add_segment))
+        asyncio.create_task(capture.run(engine.on_transcription))
     except Exception as exc:  # hardware/lib ausentes
         app.state.capture = None
         await manager.broadcast({"type": "capture", "active": False})
@@ -220,28 +454,58 @@ async def stop_capture() -> None:
     if app.state.capture is not None:
         app.state.capture.stop()
         app.state.capture = None
+        app.state.engine._capture = None
         await app.state.engine.set_state(AIState.IDLE)
     await manager.broadcast({"type": "capture", "active": False})
 
 
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket) -> None:
+    settings = app.state.settings
+    # Auth opcional do WS via query param ?key= (espelha o X-API-Key do REST).
+    if settings.api_key and ws.query_params.get("key") != settings.api_key:
+        await ws.close(code=1008)
+        return
     await manager.connect(ws)
+    bucket = TokenBucket(settings.rate_limit_per_min)
     engine: MeetingEngine = app.state.engine
-    # Estado inicial para o painel recém-conectado.
+    # Estado inicial para o painel recém-conectado (inclui a transcrição já
+    # acumulada, para que reconexões e novos painéis fiquem sincronizados).
     await ws.send_json({"type": "mode", "mode": engine.mode.value})
     await ws.send_json({"type": "state", "state": engine.state.value})
+    await ws.send_json(
+        {
+            "type": "transcript_history",
+            "segments": [
+                {"speaker": s.speaker, "text": s.text, "ts": s.ts}
+                for s in engine.transcript[-300:]
+            ],
+        }
+    )
     try:
         while True:
             msg = await ws.receive_json()
+            if not bucket.allow():
+                await ws.send_json(
+                    {"type": "error", "message": "Muitos comandos — tente em instantes.",
+                     **({"id": msg["id"]} if msg.get("id") is not None else {})}
+                )
+                continue
             try:
                 await handle_command(engine, msg)
             except Exception as exc:
-                await manager.broadcast(
-                    {"type": "error", "message": f"Falha ao executar comando: {exc}"}
-                )
+                logger.exception("Falha ao executar comando %r", msg.get("command"))
+                # Erro vai SÓ para o painel que originou o comando (com correlação).
+                err: dict[str, Any] = {
+                    "type": "error",
+                    "message": f"Falha ao executar comando: {exc}",
+                }
+                if msg.get("id") is not None:
+                    err["id"] = msg["id"]
+                await ws.send_json(err)
                 await engine.set_state(AIState.LISTENING)
     except WebSocketDisconnect:
         manager.disconnect(ws)
     except Exception:
+        logger.exception("Conexão WebSocket encerrada com erro")
         manager.disconnect(ws)

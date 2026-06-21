@@ -26,6 +26,21 @@ class Settings(BaseSettings):
     llm_provider: str | None = None
     llm_model: str | None = None
 
+    # Resiliência das chamadas de LLM.
+    llm_timeout_s: float = 60.0       # timeout por chamada de inferência
+    llm_max_retries: int = 2          # tentativas extras em erro transitório
+
+    # CORS: origens permitidas (separadas por vírgula). "*" libera tudo (dev).
+    allowed_origins: str = "*"
+
+    # Nível de log (DEBUG, INFO, WARNING, ERROR).
+    log_level: str = "INFO"
+
+    # Integração opcional com o Notion (exportar ata). Sem isto, o endpoint
+    # responde com instruções de configuração (mesmo padrão "opcional" do TTS).
+    notion_api_key: str | None = None
+    notion_parent_page_id: str | None = None
+
     # Caminho do template de persona.
     persona_file: str = str(BACKEND_DIR / "personas" / "default.yaml")
 
@@ -33,6 +48,8 @@ class Settings(BaseSettings):
     whisper_model: str = "small"
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
+    whisper_beam_size: int = 1          # 1 = rápido; 5 = mais preciso
+    whisper_language: str | None = None  # None = detecção automática
 
     # Servidor
     host: str = "0.0.0.0"
@@ -40,6 +57,12 @@ class Settings(BaseSettings):
 
     # Armazenamento da memória de longo prazo (Fase 2).
     data_dir: str = str(BACKEND_DIR / "data")
+
+    # Privacidade & segurança.
+    ephemeral: bool = False             # não persiste nada em disco (SQLite :memory:)
+    api_key: str | None = None          # se definido, exige X-API-Key / ?key= no WS
+    rate_limit_per_min: int = 120       # comandos/min por conexão (0 = sem limite)
+    max_cost_usd_per_meeting: float = 0.0  # alerta de custo (0 = desabilitado)
 
     # TTS / voz (Fase 3). Sem dispositivo, a fala é gravada como WAV em data/.
     tts_enabled: bool = True
@@ -63,6 +86,9 @@ class Behavior(BaseModel):
     summary_interval_minutes: int = 5
     intervention_threshold: float = 0.7
     intervention_triggers: list[str] = Field(default_factory=list)
+    # Janelas de contexto (minutos) — configuráveis por persona.
+    chat_context_minutes: float = 15.0       # contexto recente no chat privado
+    sentiment_window_minutes: float = 10.0   # trecho analisado no sentimento
 
 
 class ModelConfig(BaseModel):

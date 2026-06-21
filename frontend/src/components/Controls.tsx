@@ -1,46 +1,117 @@
 import { useState } from "react";
+import {
+  AlertTriangle,
+  ClipboardList,
+  Download,
+  FileText,
+  Gauge,
+  Eye,
+  GraduationCap,
+  HelpCircle,
+  ListChecks,
+  Mic,
+  Sparkles,
+  Smile,
+  Square,
+  Upload,
+} from "lucide-react";
 import { useStore } from "../store";
+import { authFetch, withKey } from "../api";
+import { Button } from "./ui";
 
 const AUDIENCES = ["apresentador", "entrevistado", "cliente", "executivo", "equipe"];
 
-export function Controls({ send }: { send: (m: Record<string, unknown>) => void }) {
+export function Controls({
+  send,
+  onShowAta,
+}: {
+  send: (m: Record<string, unknown>) => void;
+  onShowAta?: () => void;
+}) {
   // Estado da captura vem do backend (evento "capture") — sem dessincronização.
   const capturing = useStore((s) => s.capturing);
+  const busy = useStore((s) => s.busy);
+  const pendingKind = useStore((s) => s.pendingKind);
+  const meetingId = useStore((s) => s.meetingId);
+  const markPending = useStore((s) => s.markPending);
+  const setToast = useStore((s) => s.setToast);
+  const setError = useStore((s) => s.setError);
   const [audience, setAudience] = useState(AUDIENCES[0]);
+  const [sendingNotion, setSendingNotion] = useState(false);
+
+  const sendToNotion = async () => {
+    if (meetingId == null) return;
+    setSendingNotion(true);
+    try {
+      const r = await authFetch(`/api/meeting/${meetingId}/export/notion`, {
+        method: "POST",
+      });
+      const d = await r.json();
+      if (d.ok) setToast("Ata enviada ao Notion!");
+      else setError(d.message ?? "Falha ao enviar ao Notion.");
+    } catch {
+      setError("Falha ao enviar ao Notion.");
+    } finally {
+      setSendingNotion(false);
+    }
+  };
 
   const toggleCapture = () => {
     send({ command: capturing ? "stop_capture" : "start_capture" });
   };
 
+  // Dispara um comando de análise marcando-o como pendente (feedback de loading).
+  const run = (command: string, extra: Record<string, unknown> = {}) => {
+    markPending(command);
+    send({ command, ...extra });
+  };
+
+  const loading = (cmd: string) => busy && pendingKind === cmd;
+
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <button
+      <Button
+        variant={capturing ? "danger" : "success"}
+        icon={capturing ? <Square size={15} /> : <Mic size={15} />}
         onClick={toggleCapture}
         aria-label={capturing ? "Parar captura de áudio" : "Iniciar captura de áudio"}
-        className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-          capturing ? "bg-red-700 hover:bg-red-600" : "bg-emerald-700 hover:bg-emerald-600"
-        }`}
       >
-        {capturing ? "⏹ Parar captura" : "🎙 Iniciar captura"}
-      </button>
-      <button
-        onClick={() => send({ command: "request_summary", last_minutes: 5 })}
-        className="rounded-lg bg-gray-800 px-3 py-1.5 text-sm hover:bg-gray-700"
+        {capturing ? "Parar captura" : "Iniciar captura"}
+      </Button>
+
+      <Button
+        variant="primary"
+        icon={<Sparkles size={15} />}
+        loading={loading("agent_turn")}
+        disabled={busy}
+        onClick={() => run("agent_turn")}
+        title="A IA decide quais análises rodar"
+      >
+        Analisar (agente)
+      </Button>
+      <Button
+        icon={<FileText size={15} />}
+        loading={loading("request_summary")}
+        disabled={busy}
+        onClick={() => run("request_summary", { last_minutes: 5 })}
       >
         Resumir agora
-      </button>
+      </Button>
+
       <div className="flex items-center gap-1">
-        <button
-          onClick={() => send({ command: "request_questions", audience })}
-          className="rounded-lg bg-gray-800 px-3 py-1.5 text-sm hover:bg-gray-700"
+        <Button
+          icon={<HelpCircle size={15} />}
+          loading={loading("request_questions")}
+          disabled={busy}
+          onClick={() => run("request_questions", { audience })}
         >
           Sugerir perguntas
-        </button>
+        </Button>
         <select
           value={audience}
           onChange={(e) => setAudience(e.target.value)}
           aria-label="Público das perguntas"
-          className="rounded bg-gray-800 px-1.5 py-1.5 text-xs capitalize outline-none"
+          className="rounded bg-gray-800 px-1.5 py-1.5 text-xs capitalize outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
         >
           {AUDIENCES.map((a) => (
             <option key={a} value={a}>
@@ -49,36 +120,85 @@ export function Controls({ send }: { send: (m: Record<string, unknown>) => void 
           ))}
         </select>
       </div>
-      <button
-        onClick={() => send({ command: "request_risks" })}
-        className="rounded-lg bg-gray-800 px-3 py-1.5 text-sm hover:bg-gray-700"
+
+      <Button
+        icon={<AlertTriangle size={15} />}
+        loading={loading("request_risks")}
+        disabled={busy}
+        onClick={() => run("request_risks")}
       >
         Riscos & oportunidades
-      </button>
-      <button
-        onClick={() => send({ command: "request_sentiment" })}
-        className="rounded-lg bg-gray-800 px-3 py-1.5 text-sm hover:bg-gray-700"
+      </Button>
+      <Button
+        icon={<Smile size={15} />}
+        loading={loading("request_sentiment")}
+        disabled={busy}
+        onClick={() => run("request_sentiment")}
       >
         Sentimento
-      </button>
-      <button
-        onClick={() => send({ command: "request_score" })}
-        className="rounded-lg bg-gray-800 px-3 py-1.5 text-sm hover:bg-gray-700"
+      </Button>
+      <Button
+        icon={<Gauge size={15} />}
+        loading={loading("request_score")}
+        disabled={busy}
+        onClick={() => run("request_score")}
       >
         Score
-      </button>
-      <button
-        onClick={() => send({ command: "request_coaching" })}
-        className="rounded-lg bg-gray-800 px-3 py-1.5 text-sm hover:bg-gray-700"
+      </Button>
+      <Button
+        icon={<GraduationCap size={15} />}
+        loading={loading("request_coaching")}
+        disabled={busy}
+        onClick={() => run("request_coaching")}
       >
         Coaching
-      </button>
-      <button
-        onClick={() => send({ command: "final_summary" })}
-        className="rounded-lg bg-gray-800 px-3 py-1.5 text-sm hover:bg-gray-700"
+      </Button>
+      <Button
+        icon={<ListChecks size={15} />}
+        loading={loading("request_action_items")}
+        disabled={busy}
+        onClick={() => run("request_action_items")}
+      >
+        Action items
+      </Button>
+      <Button
+        icon={<ClipboardList size={15} />}
+        loading={loading("final_summary")}
+        disabled={busy}
+        onClick={() => run("final_summary")}
       >
         Resumo final / ata
-      </button>
+      </Button>
+
+      <a
+        href={meetingId != null ? withKey(`/api/meeting/${meetingId}/export`) : undefined}
+        aria-disabled={meetingId == null}
+        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
+          meetingId != null
+            ? "bg-gray-800 text-gray-100 hover:bg-gray-700"
+            : "pointer-events-none bg-gray-900 text-gray-600"
+        }`}
+      >
+        <Download size={15} /> Exportar ata
+      </a>
+
+      <Button
+        icon={<Eye size={15} />}
+        disabled={meetingId == null}
+        onClick={onShowAta}
+      >
+        Ver ata
+      </Button>
+
+      <Button
+        icon={<Upload size={15} />}
+        loading={sendingNotion}
+        disabled={meetingId == null}
+        onClick={sendToNotion}
+        title="Publicar a ata como página no Notion (requer configuração)"
+      >
+        Enviar ao Notion
+      </Button>
     </div>
   );
 }

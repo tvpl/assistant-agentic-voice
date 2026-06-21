@@ -21,10 +21,16 @@ export interface QuestionItem {
 }
 
 export interface InsightsData {
-  riscos?: { item: string; severidade?: string }[];
+  riscos?: { item: string; severidade?: string; ts?: number | null }[];
   contradicoes?: string[];
   oportunidades?: string[];
   informacoes_faltantes?: string[];
+}
+
+export interface ActionItem {
+  acao: string;
+  responsavel?: string | null;
+  prazo?: string | null;
 }
 
 export interface ChatLine {
@@ -79,6 +85,12 @@ export interface DashboardData {
   sentiment_trend: { score: number; clima: string; ts: number }[];
   decisions: string[];
   recurring_themes: { tema: string; count: number }[];
+  llm?: {
+    calls: number;
+    total_tokens: number;
+    cost_usd: number;
+    avg_latency_s: number;
+  };
 }
 
 // Eventos vindos do backend pelo WebSocket.
@@ -86,11 +98,15 @@ export type ServerEvent =
   | { type: "mode"; mode: Mode }
   | { type: "state"; state: AIState }
   | { type: "transcript"; speaker: string; text: string; ts: number }
+  | { type: "transcript_partial"; speaker: string; text: string }
+  | { type: "transcript_history"; segments: TranscriptLine[] }
   | { type: "summary"; window_minutes: number | null; data: SummaryData }
   | { type: "final_summary"; data: FinalSummaryData }
   | { type: "questions"; audience: string; data: { perguntas?: QuestionItem[] } }
   | { type: "insights"; data: InsightsData }
   | { type: "chat"; role: "assistant"; text: string }
+  | { type: "chat_delta"; text: string }
+  | { type: "chat_done"; text: string }
   | { type: "intervention"; data: InsightsData; riscos?: unknown[]; contradicoes?: string[] }
   | { type: "speech_proposal"; text: string; kind: string }
   | { type: "speaking"; text: string }
@@ -98,6 +114,8 @@ export type ServerEvent =
   | { type: "sentiment"; data: SentimentData }
   | { type: "score"; data: ScoreData }
   | { type: "coaching"; data: CoachingData }
+  | { type: "action_items"; data: { acoes: ActionItem[] } }
   | { type: "capture"; active: boolean }
   | { type: "saved"; kind: string }
+  | { type: "budget_warning"; cost_usd: number; budget_usd: number }
   | { type: "error"; message: string };

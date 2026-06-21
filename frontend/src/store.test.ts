@@ -6,22 +6,32 @@ const apply = (ev: ServerEvent) => useStore.getState().applyEvent(ev);
 const reset = () =>
   useStore.setState({
     connected: false,
+    connStatus: "connecting",
     mode: "copilot",
     state: "idle",
+    busy: false,
+    pendingKind: null,
+    meetingId: null,
     transcript: [],
+    partial: null,
     summaries: [],
     questions: [],
     insights: null,
     finalSummary: null,
     chat: [],
+    streamingText: null,
     interventions: [],
     proposal: null,
     sentiment: null,
     sentimentHistory: [],
     score: null,
     coaching: null,
+    actionItems: [],
     capturing: false,
     error: null,
+    toast: null,
+    apiKey: null,
+    consent: false,
   });
 
 describe("store.applyEvent", () => {
@@ -34,6 +44,38 @@ describe("store.applyEvent", () => {
     const t = useStore.getState().transcript;
     expect(t).toHaveLength(300);
     expect(t[t.length - 1].text).toBe("l309");
+  });
+
+  it("chat streaming acumula deltas e chat_done finaliza", () => {
+    apply({ type: "chat_delta", text: "Olá" });
+    apply({ type: "chat_delta", text: ", tudo bem?" });
+    expect(useStore.getState().streamingText).toBe("Olá, tudo bem?");
+    apply({ type: "chat_done", text: "Olá, tudo bem?" });
+    expect(useStore.getState().streamingText).toBeNull();
+    const chat = useStore.getState().chat;
+    expect(chat[chat.length - 1]).toEqual({ role: "assistant", text: "Olá, tudo bem?" });
+  });
+
+  it("transcript_partial mostra linha ao vivo e o final a substitui", () => {
+    apply({ type: "transcript_partial", speaker: "Você", text: "olá pess" });
+    expect(useStore.getState().partial?.text).toBe("olá pess");
+    apply({ type: "transcript", speaker: "Você", text: "olá pessoal", ts: 1 });
+    expect(useStore.getState().partial).toBeNull();
+    expect(useStore.getState().transcript).toHaveLength(1);
+  });
+
+  it("transcript_history substitui a transcrição local", () => {
+    apply({ type: "transcript", speaker: "Você", text: "antiga", ts: 1 });
+    apply({
+      type: "transcript_history",
+      segments: [
+        { speaker: "Você", text: "a", ts: 1 },
+        { speaker: "Participantes", text: "b", ts: 2 },
+      ],
+    });
+    const t = useStore.getState().transcript;
+    expect(t).toHaveLength(2);
+    expect(t[1].text).toBe("b");
   });
 
   it("insere resumos no topo e limita a 20", () => {
@@ -69,6 +111,29 @@ describe("store.applyEvent", () => {
     expect(useStore.getState().capturing).toBe(true);
     apply({ type: "capture", active: false });
     expect(useStore.getState().capturing).toBe(false);
+  });
+
+  it("busy/pendingKind seguem o estado e encerram ao voltar de processing", () => {
+    useStore.getState().markPending("request_summary");
+    expect(useStore.getState().busy).toBe(true);
+    expect(useStore.getState().pendingKind).toBe("request_summary");
+    apply({ type: "state", state: "processing" });
+    expect(useStore.getState().busy).toBe(true);
+    apply({ type: "state", state: "listening" });
+    expect(useStore.getState().busy).toBe(false);
+    expect(useStore.getState().pendingKind).toBeNull();
+  });
+
+  it("evento saved gera um toast", () => {
+    apply({ type: "saved", kind: "question" });
+    expect(useStore.getState().toast).toBe("Pergunta salva!");
+  });
+
+  it("erro encerra o indicador de carregamento", () => {
+    useStore.getState().markPending("request_score");
+    apply({ type: "error", message: "falhou" });
+    expect(useStore.getState().busy).toBe(false);
+    expect(useStore.getState().pendingKind).toBeNull();
   });
 
   it("erro é definido e limpo por sucesso ou clearError", () => {

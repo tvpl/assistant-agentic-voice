@@ -6,6 +6,7 @@ texto, deixando o ponto de extensão pronto.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 
@@ -25,13 +26,39 @@ def read_text(path: str) -> str:
 
 
 def chunk(text: str, size: int = 800, overlap: int = 100) -> list[str]:
-    words = text.split()
+    """Quebra o texto em trechos de ~`size` palavras, respeitando fronteiras de
+    sentença (não corta no meio de uma frase) e com sobreposição entre trechos.
+
+    Sentenças maiores que `size` são divididas por janelas de palavras.
+    """
+    sentences = re.split(r"(?<=[.!?])\s+", (text or "").strip())
+    units: list[str] = []
+    for sent in sentences:
+        w = sent.split()
+        if not w:
+            continue
+        if len(w) <= size:
+            units.append(sent)
+        else:
+            for i in range(0, len(w), size):
+                units.append(" ".join(w[i : i + size]))
+
     chunks: list[str] = []
-    i = 0
-    while i < len(words):
-        chunks.append(" ".join(words[i : i + size]))
-        i += size - overlap
-    return [c for c in chunks if c.strip()]
+    cur: list[str] = []
+    cur_words = 0
+    for unit in units:
+        n = len(unit.split())
+        if cur and cur_words + n > size:
+            chunks.append(" ".join(cur))
+            # sobreposição: mantém as últimas ~`overlap` palavras no próximo trecho
+            tail = " ".join(cur).split()[-overlap:] if overlap > 0 else []
+            cur = tail[:]
+            cur_words = len(tail)
+        cur.append(unit)
+        cur_words += n
+    if cur:
+        chunks.append(" ".join(cur))
+    return [c.strip() for c in chunks if c.strip()]
 
 
 def ingest_paths(paths: list[str]) -> list[str]:

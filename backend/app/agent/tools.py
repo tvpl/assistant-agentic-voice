@@ -8,7 +8,26 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..llm.base import LLMProvider
+from ..llm.base import LLMProvider, ToolSpec
+from . import schemas
+
+_EMPTY_SCHEMA = {"type": "object", "properties": {}}
+
+
+def tool_specs() -> list[ToolSpec]:
+    """Ferramentas que o loop agêntico pode invocar (uma por análise)."""
+    return [
+        ToolSpec("summarize", "Resume o trecho recente da reunião.", _EMPTY_SCHEMA),
+        ToolSpec(
+            "identify_risks",
+            "Identifica riscos, contradições e oportunidades.",
+            _EMPTY_SCHEMA,
+        ),
+        ToolSpec("generate_questions", "Sugere perguntas relevantes.", _EMPTY_SCHEMA),
+        ToolSpec(
+            "extract_action_items", "Extrai action items acordados.", _EMPTY_SCHEMA
+        ),
+    ]
 
 
 async def summarize(
@@ -28,8 +47,12 @@ Produza um resumo no formato JSON com as chaves:
 - "duvidas": lista de dúvidas/pontos em aberto (strings)
 - "proximos_passos": lista de próximas ações (strings)
 - "resumo": parágrafo curto (2-4 frases) com a essência do trecho
+
+Exemplo de formato:
+{{"temas": ["preços"], "decisoes": ["adiar lançamento"], "duvidas": [],
+  "proximos_passos": ["validar com jurídico"], "resumo": "..."}}
 """
-    return await llm.generate_json(system, prompt)
+    return schemas.coerce(schemas.SummaryOut, await llm.generate_json(system, prompt))
 
 
 async def generate_questions(
@@ -48,8 +71,10 @@ TRANSCRIÇÃO:
 
 Responda em JSON com a chave:
 - "perguntas": lista de objetos {{"pergunta": string, "motivo": string}}
+
+Exemplo: {{"perguntas": [{{"pergunta": "Qual o orçamento?", "motivo": "expõe risco"}}]}}
 """
-    return await llm.generate_json(system, prompt)
+    return schemas.coerce(schemas.QuestionsOut, await llm.generate_json(system, prompt))
 
 
 async def identify_risks(
@@ -69,7 +94,27 @@ Responda em JSON com as chaves:
 - "oportunidades": lista de strings
 - "informacoes_faltantes": lista de strings (dados importantes ainda não ditos)
 """
-    return await llm.generate_json(system, prompt)
+    return schemas.coerce(schemas.InsightsOut, await llm.generate_json(system, prompt))
+
+
+async def extract_action_items(
+    llm: LLMProvider, system: str, transcript: str
+) -> dict[str, Any]:
+    """Action items (tarefas) acordados na conversa, com responsável e prazo."""
+    prompt = f"""Extraia da transcrição abaixo as AÇÕES/tarefas concretas acordadas
+(não inclua ideias vagas — só compromissos reais).
+
+TRANSCRIÇÃO:
+\"\"\"
+{transcript}
+\"\"\"
+
+Responda em JSON com a chave:
+- "acoes": lista de objetos {{"acao": string, "responsavel": string|null, "prazo": string|null}}
+
+Exemplo: {{"acoes": [{{"acao": "enviar proposta", "responsavel": "Ana", "prazo": "sexta"}}]}}
+"""
+    return schemas.coerce(schemas.ActionItemsOut, await llm.generate_json(system, prompt))
 
 
 async def final_summary(
