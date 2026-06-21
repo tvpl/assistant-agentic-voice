@@ -187,7 +187,100 @@ e registre em `llm/__init__.build_provider`. **Não** mexa nos chamadores.
 - Frontend: `*.test.ts` (store, env node) e `*.test.tsx` (componentes) com pragma
   `// @vitest-environment jsdom` + `afterEach(cleanup)` (Testing Library).
 
-## 9. Trabalho deixado para depois (com motivo)
+## 9. Diagramas de sequência
+
+### 9.1 Comando de análise (ex.: "Resumir agora")
+```mermaid
+sequenceDiagram
+    participant U as Painel (React)
+    participant W as ws.ts
+    participant M as main.handle_command
+    participant E as MeetingEngine
+    participant T as tools + LLMProvider
+    participant C as ConnectionManager
+
+    U->>W: send({command:"request_summary", last_minutes:5})
+    W->>W: anexa id de correlação
+    W->>M: WS frame {command, id}
+    M->>E: make_summary(5)
+    Note over E: async with _lock
+    E->>C: emit {type:"state", state:"processing"}
+    E->>T: tools.summarize(llm, system, transcript)
+    T->>T: generate_json (timeout+retry+_try_parse) → schemas.coerce
+    T-->>E: dict validado
+    E->>E: _save("summary", data)
+    E->>C: emit {type:"summary", data}
+    E->>C: emit {type:"state", state:"listening"}
+    C-->>U: broadcast (todos os painéis) → store.applyEvent → painel atualiza
+```
+
+### 9.2 Chat com streaming (token a token)
+```mermaid
+sequenceDiagram
+    participant U as Chat.tsx
+    participant E as MeetingEngine.chat_stream
+    participant P as LLMProvider.stream
+    U->>E: command "chat" (texto)
+    E->>U: emit state=processing
+    loop cada delta
+        P-->>E: pedaço de texto
+        E->>U: emit {type:"chat_delta", text}
+        U->>U: streamingText += delta (cursor ao vivo)
+    end
+    E->>U: emit {type:"chat_done", text}
+    U->>U: empurra mensagem final, limpa streamingText
+    E->>U: emit state=listening
+```
+
+### 9.3 Captura ao vivo (parcial → final)
+```mermaid
+sequenceDiagram
+    participant A as AudioCapture (threads)
+    participant V as VAD
+    participant S as WhisperTranscriber
+    participant E as MeetingEngine.on_transcription
+    participant C as ConnectionManager
+    A->>V: bloco de áudio
+    V-->>A: é fala?
+    A->>S: a cada ~1s (parcial) e no fim do trecho (final)
+    S-->>E: texto, is_final
+    alt parcial
+        E->>C: emit transcript_partial (linha "ao vivo")
+    else final
+        E->>E: add_segment → memory.add_segment (persiste)
+        E->>C: emit transcript
+    end
+    Note over E: enquanto a IA fala, _capture.mute_mic() (anti-eco)
+```
+
+## 10. Glossário dos campos JSON das tools
+
+Cada `make_*` do engine chama uma função de `tools.py` e emite um evento. As que
+têm **modelo pydantic** (`agent/schemas.py`) são validadas/coagidas com defaults;
+as demais vêm do LLM "como vieram" (ainda passam pelo `_try_parse`). Sempre pode
+haver `{"_raw": "..."}` se o modelo falhar em produzir JSON.
+
+| Tool / evento | Validada? | Campos |
+|---|---|---|
+| `summarize` → `summary` | ✅ `SummaryOut` | `temas: string[]`, `decisoes: string[]`, `duvidas: string[]`, `proximos_passos: string[]`, `resumo: string` |
+| `generate_questions` → `questions` | ✅ `QuestionsOut` | `perguntas: {pergunta: string, motivo: string}[]` |
+| `identify_risks` → `insights` | ✅ `InsightsOut` | `riscos: {item: string, severidade: "baixa\|media\|alta", ts: number\|null}[]`, `contradicoes: string[]`, `oportunidades: string[]`, `informacoes_faltantes: string[]` |
+| `extract_action_items` → `action_items` | ✅ `ActionItemsOut` | `acoes: {acao: string, responsavel: string\|null, prazo: string\|null}[]` |
+| `final_summary` → `final_summary` | ❌ raw | `resumo_executivo: string`, `decisoes: string[]`, `proximas_acoes: {acao: string, responsavel: string\|null}[]`, `riscos: string[]`, `oportunidades: string[]`, `perguntas_futuras: string[]`, `pendencias: string[]`, `score: {…}` (anexado de `meeting_score`) |
+| `analyze_sentiment` → `sentiment` | ❌ raw | `clima: "positivo\|neutro\|tenso\|negativo"`, `score: number (0..1)`, `resumo: string`, `por_falante: {falante: string, clima: string}[]`, `tensoes: string[]` |
+| `meeting_score` → `score` | ❌ raw | `nota_geral: number (0..100)`, `dimensoes: {clareza, decisoes, foco, participacao, proximos_passos: number}`, `justificativa: string`, `melhorias: string[]` |
+| `coaching_feedback` → `coaching` | ❌ raw | `apresentacao: {ritmo: string, clareza: string, pontos_fortes: string[], a_melhorar: string[]}`, `participantes: {nome: string, observacao: string}[]` |
+
+Notas:
+- `riscos[].ts` é preenchido **no engine** (`_best_segment_ts`), não pelo LLM — é a
+  citação (timestamp do trecho de origem), exibida como "↳ hh:mm" no painel.
+- Esses campos têm contraparte em `frontend/src/types.ts` (`SummaryData`,
+  `InsightsData`, `ActionItem`, `FinalSummaryData`, `SentimentData`, `ScoreData`,
+  `CoachingData`). **Ao mudar um campo, atualize os dois lados** + a UI que o lê.
+- Quem só usa `raw`: se quiser robustez, crie um modelo em `schemas.py` e aplique
+  `coerce` na função de `tools.py` (mesmo padrão das validadas).
+
+## 11. Trabalho deixado para depois (com motivo)
 
 i18n PT/EN/ES (refator grande de strings), **tema claro** (precisa extrair tokens
 de cor — hoje cores são hardcoded em Tailwind), migrações **Alembic** (schema é
