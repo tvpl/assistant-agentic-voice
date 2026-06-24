@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, X } from "lucide-react";
 import { StatusBar } from "./components/StatusBar";
 import { ModeSelector } from "./components/ModeSelector";
@@ -18,11 +18,26 @@ import { Chat } from "./components/Chat";
 import { VoicePanel } from "./components/VoicePanel";
 import { ConsentBanner } from "./components/ConsentBanner";
 import { KnowledgePanel } from "./components/KnowledgePanel";
-import { AtaModal } from "./components/AtaModal";
-import { SettingsPanel } from "./components/SettingsPanel";
+import { Spinner } from "./components/ui";
 import { useMeetingSocket } from "./ws";
 import { useStore } from "./store";
 import { authFetch } from "./api";
+
+// Code-split: react-markdown e a tela de config só carregam quando abertos.
+const AtaModal = lazy(() =>
+  import("./components/AtaModal").then((m) => ({ default: m.AtaModal }))
+);
+const SettingsPanel = lazy(() =>
+  import("./components/SettingsPanel").then((m) => ({ default: m.SettingsPanel }))
+);
+
+function Loading() {
+  return (
+    <div className="flex items-center justify-center gap-2 p-10 text-sm text-gray-400">
+      <Spinner /> Carregando…
+    </div>
+  );
+}
 
 type Tab = "live" | "dashboard" | "kb" | "settings";
 const TABS: { id: Tab; label: string }[] = [
@@ -146,7 +161,9 @@ export default function App() {
         </main>
       ) : tab === "settings" ? (
         <main className="flex-1 overflow-y-auto">
-          <SettingsPanel send={send} />
+          <Suspense fallback={<Loading />}>
+            <SettingsPanel send={send} />
+          </Suspense>
         </main>
       ) : (
         <>
@@ -192,7 +209,11 @@ export default function App() {
         </>
       )}
 
-      {ataOpen && <AtaModal onClose={() => setAtaOpen(false)} />}
+      {ataOpen && (
+        <Suspense fallback={null}>
+          <AtaModal onClose={() => setAtaOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

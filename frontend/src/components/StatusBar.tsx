@@ -52,6 +52,8 @@ export function StatusBar({
   const role = useStore((s) => s.role);
   const setRole = useStore((s) => s.setRole);
   const backendUrl = useStore((s) => s.backendUrl);
+  const capturing = useStore((s) => s.capturing);
+  const connectorStatus = useStore((s) => s.connectorStatus);
   const conn = CONN[connStatus];
 
   return (
@@ -102,6 +104,17 @@ export function StatusBar({
           })}
         </div>
 
+        {(capturing || connectorStatus) && (
+          <span
+            className={cx(
+              "hidden max-w-[28vw] truncate rounded-md px-2 py-0.5 text-xs lg:inline",
+              capturing ? "bg-emerald-500/15 text-emerald-300" : "bg-white/10 text-gray-300"
+            )}
+            title={connectorStatus ?? undefined}
+          >
+            {capturing ? "● na reunião" : "conector"}
+          </span>
+        )}
         <span className="rounded-md bg-sky-500/15 px-2 py-0.5 text-xs text-sky-200">
           {MODE_LABEL[mode] ?? mode}
         </span>

@@ -7,6 +7,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useStore } from "../store";
+import { Markdown } from "./Markdown";
 import { Badge, Card } from "./ui";
 
 function fmtTs(ts?: number | null): string | null {
@@ -48,7 +49,7 @@ export function Summary() {
         <p className="text-sm text-gray-400">Nenhum resumo ainda.</p>
       ) : (
         <div className="space-y-2">
-          {latest.data.resumo && <p className="text-sm text-gray-200">{latest.data.resumo}</p>}
+          {latest.data.resumo && <Markdown>{latest.data.resumo}</Markdown>}
           <List items={latest.data.temas} empty="Sem temas." />
           {latest.data.decisoes?.length ? (
             <div>
@@ -125,9 +126,7 @@ export function FinalSummary() {
   return (
     <Card icon={<ClipboardList size={14} />} title="Resumo final · Ata">
       <div className="space-y-2">
-        {fs.resumo_executivo && (
-          <p className="text-sm text-gray-200">{fs.resumo_executivo}</p>
-        )}
+        {fs.resumo_executivo && <Markdown>{fs.resumo_executivo}</Markdown>}
         <div>
           <p className="text-xs text-gray-400">Decisões</p>
           <List items={fs.decisoes} empty="—" />
@@ -209,7 +208,7 @@ export function Questions({ send }: { send: (m: Record<string, unknown>) => void
       ) : (
         <ul className="space-y-2 text-sm">
           {questions.map((q, i) => (
-            <li key={i} className="rounded bg-gray-800/60 p-2">
+            <li key={i} className="rounded-lg bg-white/5 p-2">
               <p className="text-gray-100">{q.pergunta}</p>
               {q.motivo && <p className="mt-0.5 text-xs text-gray-400">{q.motivo}</p>}
               <button
