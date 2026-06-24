@@ -13,5 +13,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // Só testes unitários/comp. em src; e2e (Playwright, *.spec.ts) roda à parte.
+    include: ["src/**/*.test.{ts,tsx}"],
   },
 });
