@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AlertTriangle, CheckCircle2, X } from "lucide-react";
 import { StatusBar } from "./components/StatusBar";
 import { ModeSelector } from "./components/ModeSelector";
@@ -44,14 +45,10 @@ function Loading() {
 }
 
 type Tab = "live" | "dashboard" | "kb" | "settings";
-const TABS: { id: Tab; label: string }[] = [
-  { id: "live", label: "Reunião ao vivo" },
-  { id: "dashboard", label: "Dashboard executivo" },
-  { id: "kb", label: "Conhecimento" },
-  { id: "settings", label: "Configurações" },
-];
+const TAB_IDS: Tab[] = ["live", "dashboard", "kb", "settings"];
 
 export default function App() {
+  const { t } = useTranslation();
   const { send } = useMeetingSocket();
   const error = useStore((s) => s.error);
   const clearError = useStore((s) => s.clearError);
@@ -107,13 +104,13 @@ export default function App() {
       {healthError && (
         <div className="flex items-center justify-between gap-4 bg-amber-950 px-5 py-1.5 text-sm text-amber-200">
           <span className="flex items-center gap-2">
-            <AlertTriangle size={14} /> Não foi possível conectar ao servidor.
+            <AlertTriangle size={14} /> {t("app.serverError")}
           </span>
           <button
             onClick={loadHealth}
             className="rounded bg-amber-900 px-2 py-0.5 text-xs hover:bg-amber-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
           >
-            Tentar de novo
+            {t("common.retry")}
           </button>
         </div>
       )}
@@ -123,19 +120,19 @@ export default function App() {
         aria-label="Seções"
         className="flex gap-1 border-b border-gray-800 px-5 pt-2"
       >
-        {TABS.map((t) => (
+        {TAB_IDS.map((id) => (
           <button
-            key={t.id}
+            key={id}
             role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={`rounded-t-lg px-4 py-1.5 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
-              tab === t.id
-                ? "bg-gray-800 text-white"
-                : "text-gray-300 hover:text-white"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`rounded-t-lg px-4 py-1.5 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+              tab === id
+                ? "bg-white/10 text-fg"
+                : "text-gray-300 hover:text-fg"
             }`}
           >
-            {t.label}
+            {t(`tabs.${id}`)}
           </button>
         ))}
       </div>
@@ -191,8 +188,7 @@ export default function App() {
           )}
           {backoffice && (
             <div className="flex items-center gap-2 border-b border-border bg-purple-500/10 px-5 py-2 text-xs text-purple-200">
-              Modo Backoffice — monitorando um agente. Controles de captura/voz ficam na
-              máquina que participa da reunião (papel “Cliente”).
+              {t("app.backoffice")}
             </div>
           )}
 

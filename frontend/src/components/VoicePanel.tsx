@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Check, MessageSquare, Mic, Volume2, X } from "lucide-react";
 import { useStore } from "../store";
 import { Button, Card, Textarea } from "./ui";
@@ -9,6 +10,7 @@ import { Button, Card, Textarea } from "./ui";
  * A IA nunca fala sozinha.
  */
 export function VoicePanel({ send }: { send: (m: Record<string, unknown>) => void }) {
+  const { t } = useTranslation();
   const proposal = useStore((s) => s.proposal);
   const state = useStore((s) => s.state);
   const mode = useStore((s) => s.mode);
@@ -29,10 +31,10 @@ export function VoicePanel({ send }: { send: (m: Record<string, unknown>) => voi
   };
 
   return (
-    <Card title="Participação por voz (com autorização)" icon={<Mic size={14} />}>
+    <Card title={t("voice.title")} icon={<Mic size={14} />}>
       {!voiceEnabled && (
         <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-300 ring-1 ring-inset ring-amber-500/20">
-          Ative o modo <strong>Participante</strong> para a IA falar na reunião.
+          {t("voice.enableHint")}
         </p>
       )}
 
@@ -43,28 +45,25 @@ export function VoicePanel({ send }: { send: (m: Record<string, unknown>) => voi
           loading={proposing}
           onClick={() => propose("responder")}
         >
-          Propor resposta
+          {t("voice.proposeAnswer")}
         </Button>
         <Button disabled={!voiceEnabled || busy} onClick={() => propose("perguntar")}>
-          Propor pergunta
+          {t("voice.proposeQuestion")}
         </Button>
         <Button disabled={!voiceEnabled || busy} onClick={() => propose("comentar")}>
-          Propor comentário
+          {t("voice.proposeComment")}
         </Button>
       </div>
 
       {state === "speaking" && (
         <p className="mb-3 flex animate-pulse items-center gap-1.5 text-sm text-brand-fg">
-          <Volume2 size={15} /> Falando na reunião…
+          <Volume2 size={15} /> {t("voice.speaking")}
         </p>
       )}
 
       {proposal ? (
         <div className="space-y-2">
-          <p className="text-xs text-gray-400">
-            Proposta da IA ({proposal.kind}) — revise antes de autorizar (Ctrl+Enter para
-            autorizar):
-          </p>
+          <p className="text-xs text-gray-400">{t("voice.reviewHint", { kind: proposal.kind })}</p>
           <Textarea
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
@@ -82,17 +81,15 @@ export function VoicePanel({ send }: { send: (m: Record<string, unknown>) => voi
               icon={<Check size={15} />}
               onClick={() => send({ command: "authorize_speech", text: draft })}
             >
-              Autorizar e falar
+              {t("voice.authorize")}
             </Button>
             <Button icon={<X size={15} />} onClick={() => send({ command: "cancel_speech" })}>
-              Descartar
+              {t("voice.discard")}
             </Button>
           </div>
         </div>
       ) : (
-        <p className="text-sm text-gray-400">
-          Peça uma fala acima. A IA propõe o texto; você revisa e autoriza.
-        </p>
+        <p className="text-sm text-gray-400">{t("voice.idle")}</p>
       )}
     </Card>
   );

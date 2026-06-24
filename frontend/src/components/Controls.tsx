@@ -15,6 +15,7 @@ import {
   Square,
   Upload,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { useStore } from "../store";
 import { authFetch, withKey } from "../api";
 import { Button } from "./ui";
@@ -28,6 +29,7 @@ export function Controls({
   send: (m: Record<string, unknown>) => void;
   onShowAta?: () => void;
 }) {
+  const { t } = useTranslation();
   // Estado da captura vem do backend (evento "capture") — sem dessincronização.
   const capturing = useStore((s) => s.capturing);
   const busy = useStore((s) => s.busy);
@@ -74,9 +76,9 @@ export function Controls({
         variant={capturing ? "danger" : "success"}
         icon={capturing ? <Square size={15} /> : <Mic size={15} />}
         onClick={toggleCapture}
-        aria-label={capturing ? "Parar captura de áudio" : "Iniciar captura de áudio"}
+        aria-label={capturing ? t("controls.stop") : t("controls.start")}
       >
-        {capturing ? "Parar captura" : "Iniciar captura"}
+        {capturing ? t("controls.stop") : t("controls.start")}
       </Button>
 
       <Button
@@ -85,9 +87,9 @@ export function Controls({
         loading={loading("agent_turn")}
         disabled={busy}
         onClick={() => run("agent_turn")}
-        title="A IA decide quais análises rodar"
+        title={t("controls.agentTitle")}
       >
-        Analisar (agente)
+        {t("controls.agent")}
       </Button>
       <Button
         icon={<FileText size={15} />}
@@ -95,7 +97,7 @@ export function Controls({
         disabled={busy}
         onClick={() => run("request_summary", { last_minutes: 5 })}
       >
-        Resumir agora
+        {t("controls.summary")}
       </Button>
 
       <div className="flex items-center gap-1">
@@ -105,7 +107,7 @@ export function Controls({
           disabled={busy}
           onClick={() => run("request_questions", { audience })}
         >
-          Sugerir perguntas
+          {t("controls.questions")}
         </Button>
         <select
           value={audience}
@@ -127,7 +129,7 @@ export function Controls({
         disabled={busy}
         onClick={() => run("request_risks")}
       >
-        Riscos & oportunidades
+        {t("controls.risks")}
       </Button>
       <Button
         icon={<Smile size={15} />}
@@ -135,7 +137,7 @@ export function Controls({
         disabled={busy}
         onClick={() => run("request_sentiment")}
       >
-        Sentimento
+        {t("controls.sentiment")}
       </Button>
       <Button
         icon={<Gauge size={15} />}
@@ -143,7 +145,7 @@ export function Controls({
         disabled={busy}
         onClick={() => run("request_score")}
       >
-        Score
+        {t("controls.score")}
       </Button>
       <Button
         icon={<GraduationCap size={15} />}
@@ -151,7 +153,7 @@ export function Controls({
         disabled={busy}
         onClick={() => run("request_coaching")}
       >
-        Coaching
+        {t("controls.coaching")}
       </Button>
       <Button
         icon={<ListChecks size={15} />}
@@ -159,7 +161,7 @@ export function Controls({
         disabled={busy}
         onClick={() => run("request_action_items")}
       >
-        Action items
+        {t("controls.actionItems")}
       </Button>
       <Button
         icon={<ClipboardList size={15} />}
@@ -167,7 +169,7 @@ export function Controls({
         disabled={busy}
         onClick={() => run("final_summary")}
       >
-        Resumo final / ata
+        {t("controls.finalSummary")}
       </Button>
 
       <a
@@ -179,15 +181,11 @@ export function Controls({
             : "pointer-events-none bg-gray-900 text-gray-600"
         }`}
       >
-        <Download size={15} /> Exportar ata
+        <Download size={15} /> {t("controls.exportAta")}
       </a>
 
-      <Button
-        icon={<Eye size={15} />}
-        disabled={meetingId == null}
-        onClick={onShowAta}
-      >
-        Ver ata
+      <Button icon={<Eye size={15} />} disabled={meetingId == null} onClick={onShowAta}>
+        {t("controls.viewAta")}
       </Button>
 
       <Button
@@ -195,9 +193,9 @@ export function Controls({
         loading={sendingNotion}
         disabled={meetingId == null}
         onClick={sendToNotion}
-        title="Publicar a ata como página no Notion (requer configuração)"
+        title={t("controls.notionTitle")}
       >
-        Enviar ao Notion
+        {t("controls.notion")}
       </Button>
     </div>
   );

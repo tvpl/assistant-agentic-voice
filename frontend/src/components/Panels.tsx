@@ -6,6 +6,7 @@ import {
   Lightbulb,
   Zap,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { useStore } from "../store";
 import { Markdown } from "./Markdown";
 import { Badge, Card } from "./ui";
@@ -37,29 +38,30 @@ const SEV_TONE: Record<string, "red" | "amber" | "neutral"> = {
 };
 
 export function Summary() {
+  const { t } = useTranslation();
   const summaries = useStore((s) => s.summaries);
   const latest = summaries[0];
   const win = latest?.window;
   return (
     <Card
       icon={<FileText size={14} />}
-      title={win ? `Resumo (últimos ${win} min)` : "Resumo recente"}
+      title={win ? t("panels.summaryWin", { min: win }) : t("panels.summaryRecent")}
     >
       {!latest ? (
-        <p className="text-sm text-gray-400">Nenhum resumo ainda.</p>
+        <p className="text-sm text-gray-400">{t("panels.noSummary")}</p>
       ) : (
         <div className="space-y-2">
           {latest.data.resumo && <Markdown>{latest.data.resumo}</Markdown>}
-          <List items={latest.data.temas} empty="Sem temas." />
+          <List items={latest.data.temas} empty={t("panels.themes")} />
           {latest.data.decisoes?.length ? (
             <div>
-              <p className="text-xs text-gray-400">Decisões</p>
+              <p className="text-xs text-gray-400">{t("panels.decisions")}</p>
               <List items={latest.data.decisoes} empty="—" />
             </div>
           ) : null}
           {latest.data.proximos_passos?.length ? (
             <div>
-              <p className="text-xs text-gray-400">Próximos passos</p>
+              <p className="text-xs text-gray-400">{t("panels.nextSteps")}</p>
               <List items={latest.data.proximos_passos} empty="—" />
             </div>
           ) : null}
@@ -70,17 +72,18 @@ export function Summary() {
 }
 
 export function Insights() {
+  const { t } = useTranslation();
   const insights = useStore((s) => s.insights);
   return (
-    <Card icon={<Lightbulb size={14} />} title="Insights · Riscos · Oportunidades">
+    <Card icon={<Lightbulb size={14} />} title={t("panels.insights")}>
       {!insights ? (
-        <p className="text-sm text-gray-400">Sem análise ainda.</p>
+        <p className="text-sm text-gray-400">{t("panels.noAnalysis")}</p>
       ) : (
         <div className="space-y-2">
           <div>
-            <p className="text-xs text-amber-400">Riscos</p>
+            <p className="text-xs text-amber-400">{t("panels.risks")}</p>
             {!insights.riscos || insights.riscos.length === 0 ? (
-              <p className="text-sm text-gray-400">Nenhum risco.</p>
+              <p className="text-sm text-gray-400">{t("panels.noRisks")}</p>
             ) : (
               <ul className="space-y-1 text-sm text-gray-200">
                 {insights.riscos.map((r, i) => {
@@ -103,16 +106,16 @@ export function Insights() {
             )}
           </div>
           <div>
-            <p className="text-xs text-emerald-400">Oportunidades</p>
-            <List items={insights.oportunidades} empty="Nenhuma." />
+            <p className="text-xs text-emerald-400">{t("panels.opportunities")}</p>
+            <List items={insights.oportunidades} empty={t("panels.none")} />
           </div>
           <div>
-            <p className="text-xs text-purple-400">Contradições</p>
-            <List items={insights.contradicoes} empty="Nenhuma." />
+            <p className="text-xs text-purple-400">{t("panels.contradictions")}</p>
+            <List items={insights.contradicoes} empty={t("panels.none")} />
           </div>
           <div>
-            <p className="text-xs text-sky-400">Informações faltantes</p>
-            <List items={insights.informacoes_faltantes} empty="Nenhuma." />
+            <p className="text-xs text-sky-400">{t("panels.missingInfo")}</p>
+            <List items={insights.informacoes_faltantes} empty={t("panels.none")} />
           </div>
         </div>
       )}
@@ -121,18 +124,19 @@ export function Insights() {
 }
 
 export function FinalSummary() {
+  const { t } = useTranslation();
   const fs = useStore((s) => s.finalSummary);
   if (!fs) return null;
   return (
-    <Card icon={<ClipboardList size={14} />} title="Resumo final · Ata">
+    <Card icon={<ClipboardList size={14} />} title={t("panels.finalTitle")}>
       <div className="space-y-2">
         {fs.resumo_executivo && <Markdown>{fs.resumo_executivo}</Markdown>}
         <div>
-          <p className="text-xs text-gray-400">Decisões</p>
+          <p className="text-xs text-gray-400">{t("panels.decisions")}</p>
           <List items={fs.decisoes} empty="—" />
         </div>
         <div>
-          <p className="text-xs text-gray-400">Próximas ações</p>
+          <p className="text-xs text-gray-400">{t("panels.nextSteps")}</p>
           <List
             items={fs.proximas_acoes?.map((a) =>
               a.responsavel ? `${a.acao} (${a.responsavel})` : a.acao
@@ -141,15 +145,15 @@ export function FinalSummary() {
           />
         </div>
         <div>
-          <p className="text-xs text-amber-400">Riscos</p>
+          <p className="text-xs text-amber-400">{t("panels.risks")}</p>
           <List items={fs.riscos} empty="—" />
         </div>
         <div>
-          <p className="text-xs text-gray-400">Pendências</p>
+          <p className="text-xs text-gray-400">{t("panels.pending")}</p>
           <List items={fs.pendencias} empty="—" />
         </div>
         <div>
-          <p className="text-xs text-gray-400">Perguntas futuras</p>
+          <p className="text-xs text-gray-400">{t("panels.futureQuestions")}</p>
           <List items={fs.perguntas_futuras} empty="—" />
         </div>
       </div>
@@ -158,10 +162,11 @@ export function FinalSummary() {
 }
 
 export function Interventions() {
+  const { t } = useTranslation();
   const items = useStore((s) => s.interventions);
   if (items.length === 0) return null;
   return (
-    <Card icon={<Zap size={14} className="text-amber-400" />} title="Auto-intervenções">
+    <Card icon={<Zap size={14} className="text-amber-400" />} title={t("panels.interventions")}>
       <ul className="space-y-1 text-sm text-amber-200" aria-live="polite">
         {items.map((it, i) => (
           <li key={i}>• {it}</li>
@@ -172,11 +177,12 @@ export function Interventions() {
 }
 
 export function ActionItems() {
+  const { t } = useTranslation();
   const items = useStore((s) => s.actionItems);
   return (
-    <Card icon={<CheckSquare size={14} />} title="Action items">
+    <Card icon={<CheckSquare size={14} />} title={t("panels.actionItems")}>
       {items.length === 0 ? (
-        <p className="text-sm text-gray-400">Nenhuma ação detectada ainda.</p>
+        <p className="text-sm text-gray-400">{t("panels.noActions")}</p>
       ) : (
         <ul className="space-y-1.5 text-sm">
           {items.map((a, i) => (
@@ -200,11 +206,12 @@ export function ActionItems() {
 }
 
 export function Questions({ send }: { send: (m: Record<string, unknown>) => void }) {
+  const { t } = useTranslation();
   const questions = useStore((s) => s.questions);
   return (
-    <Card icon={<HelpCircle size={14} />} title="Perguntas sugeridas">
+    <Card icon={<HelpCircle size={14} />} title={t("panels.questions")}>
       {questions.length === 0 ? (
-        <p className="text-sm text-gray-400">Clique em “Sugerir perguntas”.</p>
+        <p className="text-sm text-gray-400">{t("panels.askQuestions")}</p>
       ) : (
         <ul className="space-y-2 text-sm">
           {questions.map((q, i) => (
@@ -215,7 +222,7 @@ export function Questions({ send }: { send: (m: Record<string, unknown>) => void
                 onClick={() => send({ command: "save_note", kind: "question", payload: q })}
                 className="mt-1 rounded text-xs text-sky-400 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
               >
-                salvar
+                {t("panels.saveNote")}
               </button>
             </li>
           ))}
