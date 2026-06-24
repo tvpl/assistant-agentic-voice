@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import sys
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from datetime import datetime
 from typing import Any
 
@@ -627,8 +630,20 @@ async def websocket_endpoint(ws: WebSocket) -> None:
 # --- App local de um comando: serve o painel React buildado ----------------
 # Quando `frontend/dist` existe, o backend serve a UI em `/` (mesma origem de
 # `/api` e `/ws`) — basta um processo/porta. Em dev, use o Vite (npm run dev).
-_FRONTEND_DIST = (BACKEND_DIR.parent / "frontend" / "dist")
-if _FRONTEND_DIST.is_dir():
+def _find_ui_dir() -> Path | None:
+    """Localiza o `frontend/dist`: bundle PyInstaller, env var ou layout do repo."""
+    candidates: list[Path] = []
+    if getattr(sys, "frozen", False):  # binário PyInstaller
+        candidates.append(Path(getattr(sys, "_MEIPASS", ".")) / "frontend" / "dist")
+    env = os.environ.get("MEETING_AGENT_UI_DIR")
+    if env:
+        candidates.append(Path(env))
+    candidates.append(BACKEND_DIR.parent / "frontend" / "dist")
+    return next((c for c in candidates if c.is_dir()), None)
+
+
+_FRONTEND_DIST = _find_ui_dir()
+if _FRONTEND_DIST is not None:
     from fastapi.staticfiles import StaticFiles
 
     app.mount("/", StaticFiles(directory=str(_FRONTEND_DIST), html=True), name="ui")
