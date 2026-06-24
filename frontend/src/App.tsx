@@ -59,6 +59,7 @@ export default function App() {
   const clearToast = useStore((s) => s.clearToast);
   const setMeetingId = useStore((s) => s.setMeetingId);
   const role = useStore((s) => s.role);
+  const theme = useStore((s) => s.theme);
   const backoffice = role === "backoffice";
   const [aiName, setAiName] = useState("AI Meeting Agent");
   const [model, setModel] = useState<{ provider: string; model: string } | null>(null);
@@ -79,6 +80,11 @@ export default function App() {
   }, [setMeetingId]);
 
   useEffect(loadHealth, [loadHealth]);
+
+  // Aplica o tema (claro/escuro) no elemento raiz.
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
 
   // Auto-dismiss dos avisos.
   useEffect(() => {

@@ -2,8 +2,32 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+/* Tokens de cor (canais RGB). :root = tema escuro; [data-theme="light"] = claro. */
+:root,
+[data-theme="dark"] {
   color-scheme: dark;
+  --c-bg: 10 14 22;
+  --c-surface: 17 24 39;
+  --c-panel: 255 255 255;
+  --c-border: 31 41 55;
+  --c-fg: 229 231 235;
+  --c-muted: 156 163 175;
+  --c-brand: 14 165 233;
+  --c-brand-600: 2 132 199;
+  --c-brand-fg: 125 211 252;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --c-bg: 248 250 252;
+  --c-surface: 255 255 255;
+  --c-panel: 15 23 42;
+  --c-border: 226 232 240;
+  --c-fg: 15 23 42;
+  --c-muted: 71 85 105;
+  --c-brand: 2 132 199;
+  --c-brand-600: 3 105 161;
+  --c-brand-fg: 2 132 199;
 }
 
 html,
@@ -15,11 +39,46 @@ body {
 body {
   background:
     radial-gradient(1200px 600px at 80% -10%, rgba(14, 165, 233, 0.08), transparent 60%),
-    #0a0e16;
-  color: #e5e7eb;
+    rgb(var(--c-bg));
+  color: rgb(var(--c-fg));
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* Tema claro: realinha as utilities tonais mais usadas (cinzas/preto/branco)
+   para manter contraste sem reescrever cada componente. */
+[data-theme="light"] {
+  --tw-prose: inherit;
+}
+[data-theme="light"] .text-gray-100,
+[data-theme="light"] .text-gray-200 {
+  color: #0f172a;
+}
+[data-theme="light"] .text-gray-300 {
+  color: #334155;
+}
+[data-theme="light"] .text-gray-400,
+[data-theme="light"] .text-gray-500 {
+  color: #64748b;
+}
+[data-theme="light"] .bg-black\/20,
+[data-theme="light"] .bg-black\/30 {
+  background-color: rgba(15, 23, 42, 0.04);
+}
+[data-theme="light"] .bg-white\/5,
+[data-theme="light"] .bg-white\/10,
+[data-theme="light"] .bg-white\/15 {
+  background-color: rgba(15, 23, 42, 0.05);
+}
+[data-theme="light"] .border-gray-700,
+[data-theme="light"] .border-gray-800 {
+  border-color: #e2e8f0;
+}
+[data-theme="light"] .bg-gray-800,
+[data-theme="light"] .bg-gray-800\/40,
+[data-theme="light"] .bg-gray-800\/60 {
+  background-color: rgba(15, 23, 42, 0.06);
 }
 
 /* Foco visível por padrão para navegação por teclado (a11y). */

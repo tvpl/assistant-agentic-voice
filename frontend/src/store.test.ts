@@ -34,6 +34,7 @@ const reset = () =>
     consent: false,
     backendUrl: null,
     role: "client",
+    theme: "dark",
     connectorStatus: null,
   });
 

@@ -19,6 +19,7 @@ import type {
 
 export type ConnStatus = "connecting" | "connected" | "reconnecting" | "offline";
 export type Role = "client" | "backoffice";
+export type Theme = "dark" | "light";
 
 interface AppState {
   connected: boolean;
@@ -53,12 +54,14 @@ interface AppState {
   backendUrl: string | null;
   // Papel do painel: "client" participa localmente; "backoffice" só monitora.
   role: Role;
+  theme: Theme;
   connectorStatus: string | null;
 
   setApiKey: (k: string | null) => void;
   setConsent: (v: boolean) => void;
   setBackendUrl: (u: string | null) => void;
   setRole: (r: Role) => void;
+  setTheme: (t: Theme) => void;
   setConnected: (v: boolean) => void;
   setConnStatus: (s: ConnStatus) => void;
   setMeetingId: (id: number | null) => void;
@@ -126,12 +129,14 @@ export const useStore = create<AppState>()(
   consent: false,
   backendUrl: null,
   role: "client",
+  theme: "dark",
   connectorStatus: null,
 
   setApiKey: (k) => set({ apiKey: k || null }),
   setConsent: (v) => set({ consent: v }),
   setBackendUrl: (u) => set({ backendUrl: u?.trim() || null }),
   setRole: (r) => set({ role: r }),
+  setTheme: (t) => set({ theme: t }),
   setConnected: (v) =>
     set({ connected: v, connStatus: v ? "connected" : "reconnecting" }),
   setConnStatus: (s) => set({ connStatus: s, connected: s === "connected" }),
@@ -266,6 +271,7 @@ export const useStore = create<AppState>()(
         consent: s.consent,
         backendUrl: s.backendUrl,
         role: s.role,
+        theme: s.theme,
       }),
     }
   )

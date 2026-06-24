@@ -1,4 +1,4 @@
-import { Headphones, Radio } from "lucide-react";
+import { Headphones, Moon, Radio, Sun } from "lucide-react";
 import { useStore } from "../store";
 import type { ConnStatus, Role } from "../store";
 import type { AIState } from "../types";
@@ -54,6 +54,8 @@ export function StatusBar({
   const backendUrl = useStore((s) => s.backendUrl);
   const capturing = useStore((s) => s.capturing);
   const connectorStatus = useStore((s) => s.connectorStatus);
+  const theme = useStore((s) => s.theme);
+  const setTheme = useStore((s) => s.setTheme);
   const conn = CONN[connStatus];
 
   return (
@@ -131,6 +133,14 @@ export function StatusBar({
         <span className={cx("rounded-md px-2 py-0.5 text-xs", conn.cls)} role="status">
           {conn.label}
         </span>
+        <button
+          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+          aria-label={theme === "dark" ? "Mudar para tema claro" : "Mudar para tema escuro"}
+          title={theme === "dark" ? "Tema claro" : "Tema escuro"}
+          className="rounded-md p-1 text-gray-400 transition hover:bg-white/10 hover:text-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+        >
+          {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+        </button>
       </div>
     </header>
   );
