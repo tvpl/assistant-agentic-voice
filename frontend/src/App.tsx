@@ -13,22 +13,26 @@ import {
   Summary,
 } from "./components/Panels";
 import { CoachingPanel, ScorePanel, SentimentBar } from "./components/Analysis";
-import { Dashboard } from "./components/Dashboard";
 import { Chat } from "./components/Chat";
 import { VoicePanel } from "./components/VoicePanel";
 import { ConsentBanner } from "./components/ConsentBanner";
-import { KnowledgePanel } from "./components/KnowledgePanel";
 import { Spinner } from "./components/ui";
 import { useMeetingSocket } from "./ws";
 import { useStore } from "./store";
 import { authFetch } from "./api";
 
-// Code-split: react-markdown e a tela de config só carregam quando abertos.
+// Code-split: telas pesadas (recharts/react-markdown/config) só carregam ao abrir.
 const AtaModal = lazy(() =>
   import("./components/AtaModal").then((m) => ({ default: m.AtaModal }))
 );
 const SettingsPanel = lazy(() =>
   import("./components/SettingsPanel").then((m) => ({ default: m.SettingsPanel }))
+);
+const Dashboard = lazy(() =>
+  import("./components/Dashboard").then((m) => ({ default: m.Dashboard }))
+);
+const KnowledgePanel = lazy(() =>
+  import("./components/KnowledgePanel").then((m) => ({ default: m.KnowledgePanel }))
 );
 
 function Loading() {
@@ -153,11 +157,15 @@ export default function App() {
 
       {tab === "dashboard" ? (
         <main className="flex-1 overflow-y-auto">
-          <Dashboard />
+          <Suspense fallback={<Loading />}>
+            <Dashboard />
+          </Suspense>
         </main>
       ) : tab === "kb" ? (
         <main className="flex-1 overflow-y-auto">
-          <KnowledgePanel />
+          <Suspense fallback={<Loading />}>
+            <KnowledgePanel />
+          </Suspense>
         </main>
       ) : tab === "settings" ? (
         <main className="flex-1 overflow-y-auto">

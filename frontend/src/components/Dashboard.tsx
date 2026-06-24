@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import type { DashboardData } from "../types";
 import { authFetch, withKey } from "../api";
+import { ScoresChart, SentimentTrendChart } from "./Charts";
 import { Button, Card } from "./ui";
 
 function fmtDate(ts: number): string {
@@ -65,49 +66,15 @@ export function Dashboard() {
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Card title="Média de score">
-          <p className="text-4xl font-bold text-sky-300">{data.avg_score ?? "—"}</p>
-          {data.scores.length > 1 && (
-            <div
-              className="mt-2 flex h-10 items-end gap-1"
-              role="img"
-              aria-label={`Histórico de scores: ${data.scores.length} reuniões`}
-            >
-              {data.scores
-                .slice()
-                .reverse()
-                .map((s, i) => (
-                  <div
-                    key={i}
-                    title={`${s}/100`}
-                    className="flex-1 rounded-t bg-sky-600"
-                    style={{ height: `${Math.max(6, s)}%` }}
-                  />
-                ))}
-            </div>
-          )}
+          <p className="text-4xl font-bold text-brand-fg">{data.avg_score ?? "—"}</p>
+          {data.scores.length > 1 && <ScoresChart scores={data.scores} />}
         </Card>
 
         <Card title="Tendência de sentimento">
           {data.sentiment_trend.length === 0 ? (
             <p className="text-sm text-gray-400">Sem registros.</p>
           ) : (
-            <div
-              className="flex h-10 items-end gap-1"
-              role="img"
-              aria-label={`Tendência de sentimento: ${data.sentiment_trend.length} medições`}
-            >
-              {data.sentiment_trend
-                .slice()
-                .reverse()
-                .map((s, i) => (
-                  <div
-                    key={i}
-                    title={`${s.clima} ${Math.round((s.score ?? 0.5) * 100)}%`}
-                    className="flex-1 rounded-t bg-emerald-600"
-                    style={{ height: `${Math.max(6, (s.score ?? 0.5) * 100)}%` }}
-                  />
-                ))}
-            </div>
+            <SentimentTrendChart points={data.sentiment_trend} />
           )}
         </Card>
 
