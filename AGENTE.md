@@ -91,8 +91,14 @@ Comando do painel (sentido inverso): componente chama `send({command,...})` →
 | `ws.ts` | cliente WebSocket: reconexão com backoff, heartbeat, fila de envio, status |
 | `api.ts` | `authFetch` (header X-API-Key) e `withKey` (query p/ downloads) |
 | `types.ts` | contratos TS: `ServerEvent` (união discriminada), modelos de dados |
-| `components/ui.tsx` | **design system**: `Card`, `Button`, `Badge`, `Spinner`, `cx` |
-| `components/*` | `Controls`, `ModeSelector`, `StatusBar`, `Transcript`, `Chat`, `VoicePanel`, `Panels` (Summary/Insights/ActionItems/Questions/Interventions/FinalSummary), `Analysis` (Sentiment/Score/Coaching), `Dashboard`, `KnowledgePanel`, `ConsentBanner`, `AtaModal` |
+| `components/ui.tsx` | **design system**: `Card`, `Button`, `Badge`, `Spinner`, `Input`, `Select`, `Textarea`, `Toggle`, `Field`, `EmptyState`, `Modal` (focus-trap), `cx` |
+| `i18n.ts` | i18next (PT/EN/ES), `setLang`, `LANGS`; idioma em localStorage |
+| `components/Markdown.tsx` | render Markdown (react-markdown + remark-gfm) p/ chat/ata/resumos |
+| `components/Charts.tsx` | gráficos do dashboard (recharts): `ScoresChart`, `SentimentTrendChart` |
+| `components/SettingsPanel.tsx` | tela de Configurações (LLM/Transcrição/Reunião/Voz/Conexão) → `/api/config` |
+| `components/*` | `Controls`, `ModeSelector`, `StatusBar` (papel + tema + idioma), `Transcript`, `Chat`, `VoicePanel`, `Panels`, `Analysis`, `Dashboard`, `KnowledgePanel`, `ConsentBanner`, `AtaModal` |
+| `App.tsx` (lazy) | `Dashboard`/`KnowledgePanel`/`SettingsPanel`/`AtaModal` via `React.lazy` (code-split); aplica `data-theme` |
+| `e2e/` | smoke test Playwright (`npm run test:e2e`); tema escuro/claro via CSS vars em `index.css` |
 
 ## 5. Referências rápidas
 
@@ -114,7 +120,8 @@ Comando do painel (sentido inverso): componente chama `send({command,...})` →
 ### REST
 `GET /api/health` · `GET /api/metrics` · `GET /api/persona` · `GET /api/dashboard`
 · `GET|POST /api/config` · `POST /api/config/test-llm` · `GET /api/audio/devices`
-· `POST /api/audio/test-output` · `GET /api/meeting/{id}/export`
+· `POST /api/audio/test-output` · `POST /api/transcript/ingest` (hook de mídia externa/Teams)
+· `GET /api/meeting/{id}/export`
 · `POST /api/meeting/{id}/export/notion` · `GET|POST /api/kb` · `DELETE /api/kb/{id}`
 · `POST /api/meeting/start` · `POST /api/meeting/end` · `WS /ws`. A SPA é servida em `/`.
 
@@ -299,11 +306,13 @@ Notas:
 
 ## 11. Trabalho deixado para depois (com motivo)
 
-i18n PT/EN/ES (refator grande de strings), **tema claro** (precisa extrair tokens
-de cor — hoje cores são hardcoded em Tailwind), migrações **Alembic** (schema é
-`CREATE IF NOT EXISTS` + `_migrate()` leve em `store.py`), **re-ranking** por
-cross-encoder, **agenda/pacing/templates** de reunião, **E2E Playwright** (precisa
-de browsers no CI). Streaming de TTS por sentença é parcial.
+migrações **Alembic** (schema é `CREATE IF NOT EXISTS` + `_migrate()` leve em
+`store.py`), **re-ranking** por cross-encoder, **agenda/pacing/templates** de
+reunião e o **serviço de mídia .NET (app-hosted)** para áudio ao vivo do bot do
+Teams (ver `backend/docs/teams_media.md`). Streaming de TTS por sentença é parcial.
+
+> Já entregues: i18n PT/EN/ES (`i18n.ts`), tema claro/escuro (CSS vars +
+> `data-theme`), gráficos recharts, E2E Playwright (`e2e/`) e binário PyInstaller.
 
 ## 12. Decisões de arquitetura (e por quê)
 

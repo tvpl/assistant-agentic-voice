@@ -41,7 +41,7 @@ transcrição é **local e grátis** (`faster-whisper`), e o raciocínio usa **u
 | Modelo de IA | Claude, GPT **ou** OpenAI-compatible (abstração de provedor, URL custom) |
 | Memória | SQLite (+ vetorial na Fase 2) |
 | Voz (saída) | Piper TTS (Fase 3) |
-| Painel | React + TypeScript + Vite + Tailwind |
+| Painel | React + TS + Vite + Tailwind (tema claro/escuro, i18n PT/EN/ES, recharts) |
 
 ## Estrutura do projeto
 
@@ -115,6 +115,23 @@ dispositivos, voz, conector) é feita depois na aba **Configurações** do paine
   **Backoffice/Monitor** (só acompanha transcrição/insights/dashboard, podendo apontar para um
   **agente remoto** via "URL do backend" na aba Configurações).
 
+### Tema, idioma e gráficos
+
+No topo do painel: alterne **tema claro/escuro** (sol/lua) e **idioma** (PT/EN/ES) —
+ambos persistem no navegador. O **Dashboard** usa gráficos interativos (recharts).
+
+### Empacotar como binário (opcional)
+
+Para distribuir sem exigir Python/Node instalados, gere um binário com PyInstaller
+**no SO alvo**:
+
+```bash
+./backend/packaging/build.sh        # Linux/macOS  (Windows: backend\packaging\build.bat)
+# → backend/dist/meeting-agent/
+```
+
+Detalhes e limitações (extras de áudio/voz) em `backend/packaging/meeting_agent.spec`.
+
 ### Opção B — Backend + painel separados (dev)
 
 ### 1) Backend
@@ -181,7 +198,10 @@ Na aba **Configurações → Reunião**, escolha como a IA entra e ouve:
 - **Bot oficial do Teams (Azure)**: entra/sai da call via Microsoft Graph com credenciais do
   Azure (tenant/client id/secret). Entra de fato no plano de controle; a **transcrição ao vivo
   do áudio dos participantes** exige *app-hosted media* (infra de mídia .NET) — sem ela o
-  conector degrada com aviso. Para áudio ao vivo sem infra extra, use o **Loopback**.
+  conector degrada com aviso. O serviço de mídia injeta transcrições em
+  `POST /api/transcript/ingest` (mesmo pipeline da captura local). Arquitetura e passo a passo
+  em [`backend/docs/teams_media.md`](backend/docs/teams_media.md). Para áudio ao vivo sem infra
+  extra, use o **Loopback**.
 
 ## Voz na reunião (Fase 3) — só com autorização
 
@@ -248,10 +268,13 @@ O sistema foi endurecido para uso real:
 - **UX:** transcrição **virtualizada** com busca, **ata in-app** (modal), tema
   escuro com foco/contraste acessíveis e persistência de sessão.
 
-> **Itens deixados para uma leva futura** (grandes ou de baixo valor agora):
-> i18n PT/EN/ES, tema claro (requer refatorar tokens de cor), migrações Alembic,
-> re-ranking por cross-encoder, agenda/pacing/templates de reunião e E2E
-> (Playwright). Ver `roadmap` abaixo.
+> **Já entregues nesta fase:** i18n PT/EN/ES, tema claro/escuro, gráficos do dashboard
+> (recharts), E2E (Playwright), empacotamento em binário (PyInstaller) e conector de Teams
+> (loopback + bot Azure).
+>
+> **Itens deixados para uma leva futura:** migrações Alembic, re-ranking por cross-encoder,
+> agenda/pacing/templates de reunião e o serviço de *app-hosted media* .NET para áudio ao
+> vivo do bot do Teams (ver `backend/docs/teams_media.md`).
 
 ## Roadmap
 
