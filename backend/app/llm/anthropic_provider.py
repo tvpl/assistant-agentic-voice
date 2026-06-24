@@ -17,7 +17,8 @@ class AnthropicProvider(LLMProvider):
         # Import tardio para não exigir o SDK quando se usa outro provedor.
         from anthropic import AsyncAnthropic
 
-        self._client = AsyncAnthropic(api_key=settings.anthropic_api_key)
+        base_url = persona.model.base_url or settings.anthropic_base_url or None
+        self._client = AsyncAnthropic(api_key=settings.anthropic_api_key, base_url=base_url)
 
     async def _complete_once(
         self,

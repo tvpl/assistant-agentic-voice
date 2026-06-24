@@ -99,15 +99,21 @@ class AudioCapture:
     def _mic_loop(self) -> None:
         import soundcard as sc
 
-        mic = sc.default_microphone()
+        name = self.settings.audio_input_device
+        mic = sc.get_microphone(name) if name else sc.default_microphone()
         self._record_source(mic, speaker="Você", gated=True)
 
     def _loopback_loop(self) -> None:
         import soundcard as sc
 
-        # Microfone "loopback" do alto-falante padrão = áudio que sai do sistema.
-        spk = sc.default_speaker()
-        loopback = sc.get_microphone(spk.name, include_loopback=True)
+        # Microfone "loopback" do alto-falante = áudio que sai do sistema. Permite
+        # escolher o dispositivo na config; senão, usa o alto-falante padrão.
+        name = self.settings.audio_loopback_device
+        if name:
+            loopback = sc.get_microphone(name, include_loopback=True)
+        else:
+            spk = sc.default_speaker()
+            loopback = sc.get_microphone(spk.name, include_loopback=True)
         self._record_source(loopback, speaker="Participantes", gated=False)
 
     def _record_source(self, source, speaker: str, gated: bool) -> None:

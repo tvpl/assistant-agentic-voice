@@ -15,6 +15,9 @@ dependencies = [
     "openai>=1.30",
 ]
 
+[project.scripts]
+meeting-agent = "app.cli:main"
+
 [project.optional-dependencies]
 # Captura de áudio + transcrição local (rode na máquina que está na reunião).
 audio = [

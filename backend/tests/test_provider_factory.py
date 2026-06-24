@@ -37,3 +37,26 @@ def test_unknown_provider_raises():
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
     with pytest.raises(ValueError, match="desconhecido"):
         build_provider(persona, settings)
+
+
+def test_openai_compatible_requires_base_url():
+    settings = Settings(_env_file=None, openai_api_key="x")  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="base_url|Base URL"):
+        build_provider(_persona("openai_compatible"), settings)
+
+
+def test_openai_compatible_with_base_url_no_key():
+    # Servidores locais (Ollama) não exigem chave; base_url habilita o provedor.
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+    persona = _persona("openai_compatible")
+    persona.model.base_url = "http://localhost:11434/v1"
+    prov = build_provider(persona, settings)
+    assert prov.__class__.__name__ == "OpenAIProvider"
+
+
+def test_openai_base_url_passed_to_client():
+    settings = Settings(_env_file=None, openai_api_key="sk-test")  # type: ignore[call-arg]
+    persona = _persona("openai")
+    persona.model.base_url = "https://proxy.example/v1"
+    prov = build_provider(persona, settings)
+    assert str(prov._client.base_url).startswith("https://proxy.example")
