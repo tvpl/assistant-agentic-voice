@@ -19,15 +19,17 @@ import { VoicePanel } from "./components/VoicePanel";
 import { ConsentBanner } from "./components/ConsentBanner";
 import { KnowledgePanel } from "./components/KnowledgePanel";
 import { AtaModal } from "./components/AtaModal";
+import { SettingsPanel } from "./components/SettingsPanel";
 import { useMeetingSocket } from "./ws";
 import { useStore } from "./store";
 import { authFetch } from "./api";
 
-type Tab = "live" | "dashboard" | "kb";
+type Tab = "live" | "dashboard" | "kb" | "settings";
 const TABS: { id: Tab; label: string }[] = [
   { id: "live", label: "Reunião ao vivo" },
   { id: "dashboard", label: "Dashboard executivo" },
   { id: "kb", label: "Conhecimento" },
+  { id: "settings", label: "Configurações" },
 ];
 
 export default function App() {
@@ -37,6 +39,8 @@ export default function App() {
   const toast = useStore((s) => s.toast);
   const clearToast = useStore((s) => s.clearToast);
   const setMeetingId = useStore((s) => s.setMeetingId);
+  const role = useStore((s) => s.role);
+  const backoffice = role === "backoffice";
   const [aiName, setAiName] = useState("AI Meeting Agent");
   const [model, setModel] = useState<{ provider: string; model: string } | null>(null);
   const [healthError, setHealthError] = useState(false);
@@ -140,12 +144,26 @@ export default function App() {
         <main className="flex-1 overflow-y-auto">
           <KnowledgePanel />
         </main>
+      ) : tab === "settings" ? (
+        <main className="flex-1 overflow-y-auto">
+          <SettingsPanel send={send} />
+        </main>
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-800 px-5 py-2.5">
-            <ModeSelector send={send} />
-            <Controls send={send} onShowAta={() => setAtaOpen(true)} />
-          </div>
+          {/* Controles locais (captura/voz/modo) só fazem sentido no papel "cliente".
+              No backoffice, o painel apenas monitora um agente (remoto). */}
+          {!backoffice && (
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border px-5 py-2.5">
+              <ModeSelector send={send} />
+              <Controls send={send} onShowAta={() => setAtaOpen(true)} />
+            </div>
+          )}
+          {backoffice && (
+            <div className="flex items-center gap-2 border-b border-border bg-purple-500/10 px-5 py-2 text-xs text-purple-200">
+              Modo Backoffice — monitorando um agente. Controles de captura/voz ficam na
+              máquina que participa da reunião (papel “Cliente”).
+            </div>
+          )}
 
           <main className="grid flex-1 grid-cols-1 gap-4 overflow-hidden p-4 md:grid-cols-2 lg:grid-cols-3">
             <section className="flex flex-col overflow-hidden">
@@ -165,7 +183,7 @@ export default function App() {
             </section>
 
             <section className="space-y-4 overflow-y-auto md:col-span-2 lg:col-span-1">
-              <VoicePanel send={send} />
+              {!backoffice && <VoicePanel send={send} />}
               <div className="h-[60vh]">
                 <Chat send={send} />
               </div>

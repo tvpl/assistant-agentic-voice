@@ -32,6 +32,9 @@ const reset = () =>
     toast: null,
     apiKey: null,
     consent: false,
+    backendUrl: null,
+    role: "client",
+    connectorStatus: null,
   });
 
 describe("store.applyEvent", () => {
@@ -122,6 +125,20 @@ describe("store.applyEvent", () => {
     apply({ type: "state", state: "listening" });
     expect(useStore.getState().busy).toBe(false);
     expect(useStore.getState().pendingKind).toBeNull();
+  });
+
+  it("backendUrl e role têm setters (normalizando vazios)", () => {
+    useStore.getState().setBackendUrl("  http://host:8000  ");
+    expect(useStore.getState().backendUrl).toBe("http://host:8000");
+    useStore.getState().setBackendUrl("");
+    expect(useStore.getState().backendUrl).toBeNull();
+    useStore.getState().setRole("backoffice");
+    expect(useStore.getState().role).toBe("backoffice");
+  });
+
+  it("connector_status atualiza o detalhe do conector", () => {
+    apply({ type: "connector_status", data: { connector: "teams_bot", detail: "Bot ocioso." } });
+    expect(useStore.getState().connectorStatus).toBe("Bot ocioso.");
   });
 
   it("evento saved gera um toast", () => {

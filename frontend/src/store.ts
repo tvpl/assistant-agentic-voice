@@ -18,6 +18,7 @@ import type {
 } from "./types";
 
 export type ConnStatus = "connecting" | "connected" | "reconnecting" | "offline";
+export type Role = "client" | "backoffice";
 
 interface AppState {
   connected: boolean;
@@ -47,9 +48,17 @@ interface AppState {
   toast: string | null;
   apiKey: string | null;
   consent: boolean;
+  // URL do backend (vazio = mesma origem). Permite o painel apontar para um
+  // agente remoto (uso backoffice/monitor).
+  backendUrl: string | null;
+  // Papel do painel: "client" participa localmente; "backoffice" só monitora.
+  role: Role;
+  connectorStatus: string | null;
 
   setApiKey: (k: string | null) => void;
   setConsent: (v: boolean) => void;
+  setBackendUrl: (u: string | null) => void;
+  setRole: (r: Role) => void;
   setConnected: (v: boolean) => void;
   setConnStatus: (s: ConnStatus) => void;
   setMeetingId: (id: number | null) => void;
@@ -115,9 +124,14 @@ export const useStore = create<AppState>()(
   toast: null,
   apiKey: null,
   consent: false,
+  backendUrl: null,
+  role: "client",
+  connectorStatus: null,
 
   setApiKey: (k) => set({ apiKey: k || null }),
   setConsent: (v) => set({ consent: v }),
+  setBackendUrl: (u) => set({ backendUrl: u?.trim() || null }),
+  setRole: (r) => set({ role: r }),
   setConnected: (v) =>
     set({ connected: v, connStatus: v ? "connected" : "reconnecting" }),
   setConnStatus: (s) => set({ connStatus: s, connected: s === "connected" }),
@@ -211,6 +225,8 @@ export const useStore = create<AppState>()(
             return { actionItems: ev.data.acoes ?? [] };
           case "capture":
             return { capturing: ev.active };
+          case "connector_status":
+            return { connectorStatus: ev.data?.detail ?? null };
           case "saved":
             return { toast: SAVED_LABEL[ev.kind] ?? "Salvo!" };
           case "budget_warning":
@@ -248,6 +264,8 @@ export const useStore = create<AppState>()(
         actionItems: s.actionItems,
         apiKey: s.apiKey,
         consent: s.consent,
+        backendUrl: s.backendUrl,
+        role: s.role,
       }),
     }
   )

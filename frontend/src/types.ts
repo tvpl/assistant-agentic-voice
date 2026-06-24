@@ -116,6 +116,7 @@ export type ServerEvent =
   | { type: "coaching"; data: CoachingData }
   | { type: "action_items"; data: { acoes: ActionItem[] } }
   | { type: "capture"; active: boolean }
+  | { type: "connector_status"; data: { connector?: string; active?: boolean; detail?: string } }
   | { type: "saved"; kind: string }
   | { type: "budget_warning"; cost_usd: number; budget_usd: number }
   | { type: "error"; message: string };

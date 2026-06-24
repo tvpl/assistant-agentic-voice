@@ -14,8 +14,10 @@ mudar com segurança**. Leia-o antes de editar. Para a visão de produto/uso, ve
 
 Assistente agêntica de voz para reuniões. Backend **FastAPI + WebSocket** (Python
 3.11) e painel **React + TypeScript + Vite + Tailwind + Zustand**. A IA escuta
-(captura local), transcreve (faster-whisper), analisa (LLM Anthropic **ou**
-OpenAI, agnóstico) e pode falar (Piper TTS, com autorização).
+(captura local), transcreve (faster-whisper), analisa (LLM Anthropic, OpenAI **ou**
+OpenAI-compatible, agnóstico) e pode falar (Piper TTS, com autorização). O **backend é o
+"cliente"** que roda na máquina da reunião; o painel pode ser **client** (participa) ou
+**backoffice** (monitora um agente remoto via URL configurável).
 
 ## 2. Comandos do dia a dia
 
@@ -25,6 +27,7 @@ pip install -e ".[dev]"        # núcleo + testes. Extras: audio | memory | voic
 ruff check .                   # lint (config em pyproject.toml: select F,E9)
 pytest                         # testes
 uvicorn app.main:app --reload --port 8000
+meeting-agent                  # app local de um comando (serve a SPA + abre o navegador)
 
 # Frontend (cwd: frontend/)
 npm install
@@ -56,8 +59,12 @@ Comando do painel (sentido inverso): componente chama `send({command,...})` →
 ### Backend (`backend/app/`)
 | Arquivo | O que tem | Funções/símbolos-chave |
 |---|---|---|
-| `main.py` | FastAPI: rotas REST, WebSocket, dispatch de comandos, auth/rate-limit, lifespan | `handle_command`, `websocket_endpoint`, `api_key_middleware`, `_render_ata_markdown`, `start_capture`/`stop_capture`, `ConnectionManager` |
-| `config.py` | `Settings` (lê `.env`) e `Persona`/`Behavior`/`ModelConfig` (YAML) | `get_settings`, `get_persona`, `load_persona` |
+| `main.py` | FastAPI: rotas REST, WebSocket, dispatch de comandos, auth/rate-limit, lifespan, **serve a SPA** (`frontend/dist`) | `handle_command`, `websocket_endpoint`, `api_key_middleware`, `_render_ata_markdown`, `start_capture`/`stop_capture`, `get_config`/`update_config`/`test_llm`, `audio_devices`, `ConnectionManager` |
+| `config.py` | `Settings` (env/`.env`) e `Persona`/`Behavior`/`ModelConfig` (YAML). `ModelConfig.provider` ∈ {anthropic, openai, openai_compatible} + `base_url` | `get_settings`, `get_persona`, `load_persona` |
+| `config_store.py` | **config em runtime**: JSON (`data/config.json`) sobreposto ao `.env`, aplicado sem reiniciar; mascara segredos | `build_runtime_settings`, `load_overrides`/`merge_overrides`/`write_overrides`, `public_config`, `ConfigPatch` |
+| `cli.py` | App local de um comando: sobe uvicorn + abre o navegador | `main` (console-script `meeting-agent`) |
+| `meeting/` | **conector de reunião plugável** (escolhido por `meeting_connector`) | `build_connector`, `MeetingConnector`, `LoopbackConnector` (áudio do sistema+TTS), `TeamsBotConnector` (Graph join/leave, degrada) |
+| `audio/devices.py` | enumeração + teste de dispositivos (import tardio) | `list_devices`, `play_test_tone` |
 | `modes.py` | enums | `Mode` (silent/copilot/participant/auto), `AIState` (idle/listening/processing/speaking/waiting) |
 | `logging_config.py` | logging estruturado | `get_logger`, `setup_logging` |
 | `ratelimit.py` | rate limit por conexão | `TokenBucket.allow()` |
@@ -93,27 +100,37 @@ Comando do painel (sentido inverso): componente chama `send({command,...})` →
 `set_mode`, `add_segment`, `request_summary`, `request_questions`, `request_risks`,
 `request_sentiment`, `request_score`, `request_coaching`, `request_action_items`,
 `final_summary`, `chat` (→ `chat_stream`), `agent_turn`, `propose_speech`,
-`authorize_speech`, `cancel_speech`, `start_capture`, `stop_capture`, `save_note`,
+`authorize_speech`, `cancel_speech`, `start_capture`, `stop_capture`,
+`join_meeting`/`leave_meeting` (conector do Teams), `save_note`,
 `ping` (heartbeat, no-op).
 
 ### Eventos (backend → painel) — tratados em `store.applyEvent` / tipados em `types.ts`
 `mode`, `state`, `transcript`, `transcript_partial`, `transcript_history`,
 `summary`, `questions`, `insights`, `final_summary`, `chat`, `chat_delta`,
 `chat_done`, `intervention`, `speech_proposal`, `speech_cancelled`, `speaking`,
-`sentiment`, `score`, `coaching`, `action_items`, `capture`, `saved`,
-`budget_warning`, `error`.
+`sentiment`, `score`, `coaching`, `action_items`, `capture`, `connector_status`,
+`saved`, `budget_warning`, `error`.
 
 ### REST
 `GET /api/health` · `GET /api/metrics` · `GET /api/persona` · `GET /api/dashboard`
-· `GET /api/meeting/{id}/export` · `POST /api/meeting/{id}/export/notion`
-· `GET|POST /api/kb` · `DELETE /api/kb/{id}` · `POST /api/meeting/start`
-· `POST /api/meeting/end` · `WS /ws`.
+· `GET|POST /api/config` · `POST /api/config/test-llm` · `GET /api/audio/devices`
+· `POST /api/audio/test-output` · `GET /api/meeting/{id}/export`
+· `POST /api/meeting/{id}/export/notion` · `GET|POST /api/kb` · `DELETE /api/kb/{id}`
+· `POST /api/meeting/start` · `POST /api/meeting/end` · `WS /ws`. A SPA é servida em `/`.
 
-### Variáveis de ambiente (ver `.env.example`)
+### Configuração em runtime (substitui o `.env` no uso normal)
+A aba **Configurações** do painel chama `GET/POST /api/config`; `config_store` grava
+`data/config.json` (segredos mascarados na leitura) e `engine.rebuild_provider` aplica **sem
+reiniciar**. `.env` é só bootstrap. Editáveis: provedor/modelo/`base_url`/chaves, `WHISPER_*`,
+voz/`tts_*`, dispositivos de áudio, `meeting_connector` + credenciais `TEAMS_*`.
+
+### Variáveis de ambiente (ver `.env.example`) — *bootstrap opcional*
 `ANTHROPIC_API_KEY`/`OPENAI_API_KEY`, `LLM_PROVIDER`/`LLM_MODEL`,
-`LLM_TIMEOUT_S`/`LLM_MAX_RETRIES`, `WHISPER_*`, `EPHEMERAL`, `API_KEY`,
-`RATE_LIMIT_PER_MIN`, `MAX_COST_USD_PER_MEETING`, `LOG_LEVEL`, `ALLOWED_ORIGINS`,
-`TTS_*`, `NOTION_API_KEY`/`NOTION_PARENT_PAGE_ID`, `HOST`/`PORT`.
+`LLM_BASE_URL`/`OPENAI_BASE_URL`/`ANTHROPIC_BASE_URL`, `LLM_TIMEOUT_S`/`LLM_MAX_RETRIES`,
+`WHISPER_*`, `AUDIO_INPUT_DEVICE`/`AUDIO_LOOPBACK_DEVICE`,
+`MEETING_CONNECTOR`/`TEAMS_*`, `EPHEMERAL`, `API_KEY`, `RATE_LIMIT_PER_MIN`,
+`MAX_COST_USD_PER_MEETING`, `LOG_LEVEL`, `ALLOWED_ORIGINS`, `TTS_*`,
+`NOTION_API_KEY`/`NOTION_PARENT_PAGE_ID`, `HOST`/`PORT`.
 
 ## 6. Receitas ("como eu faço para…")
 

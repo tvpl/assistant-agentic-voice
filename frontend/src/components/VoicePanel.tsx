@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, MessageSquare, Mic, Volume2, X } from "lucide-react";
 import { useStore } from "../store";
-import { Button } from "./ui";
+import { Button, Card, Textarea } from "./ui";
 
 /**
  * Participação por voz — só com autorização.
@@ -29,18 +29,14 @@ export function VoicePanel({ send }: { send: (m: Record<string, unknown>) => voi
   };
 
   return (
-    <div className="rounded-lg border border-gray-800 bg-black/20 p-3">
-      <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-400">
-        <Mic size={14} /> Participação por voz (com autorização)
-      </h3>
-
+    <Card title="Participação por voz (com autorização)" icon={<Mic size={14} />}>
       {!voiceEnabled && (
-        <p className="mb-2 rounded bg-amber-950/60 px-2 py-1 text-xs text-amber-300">
+        <p className="mb-3 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-300 ring-1 ring-inset ring-amber-500/20">
           Ative o modo <strong>Participante</strong> para a IA falar na reunião.
         </p>
       )}
 
-      <div className="mb-2 flex flex-wrap gap-2">
+      <div className="mb-3 flex flex-wrap gap-2">
         <Button
           icon={<MessageSquare size={14} />}
           disabled={!voiceEnabled || busy}
@@ -49,22 +45,16 @@ export function VoicePanel({ send }: { send: (m: Record<string, unknown>) => voi
         >
           Propor resposta
         </Button>
-        <Button
-          disabled={!voiceEnabled || busy}
-          onClick={() => propose("perguntar")}
-        >
+        <Button disabled={!voiceEnabled || busy} onClick={() => propose("perguntar")}>
           Propor pergunta
         </Button>
-        <Button
-          disabled={!voiceEnabled || busy}
-          onClick={() => propose("comentar")}
-        >
+        <Button disabled={!voiceEnabled || busy} onClick={() => propose("comentar")}>
           Propor comentário
         </Button>
       </div>
 
       {state === "speaking" && (
-        <p className="mb-2 flex animate-pulse items-center gap-1.5 text-sm text-sky-300">
+        <p className="mb-3 flex animate-pulse items-center gap-1.5 text-sm text-brand-fg">
           <Volume2 size={15} /> Falando na reunião…
         </p>
       )}
@@ -75,7 +65,7 @@ export function VoicePanel({ send }: { send: (m: Record<string, unknown>) => voi
             Proposta da IA ({proposal.kind}) — revise antes de autorizar (Ctrl+Enter para
             autorizar):
           </p>
-          <textarea
+          <Textarea
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -85,7 +75,6 @@ export function VoicePanel({ send }: { send: (m: Record<string, unknown>) => voi
             }}
             rows={3}
             aria-label="Texto da fala proposta"
-            className="w-full rounded bg-gray-800 p-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
           />
           <div className="flex gap-2">
             <Button
@@ -105,6 +94,6 @@ export function VoicePanel({ send }: { send: (m: Record<string, unknown>) => voi
           Peça uma fala acima. A IA propõe o texto; você revisa e autoriza.
         </p>
       )}
-    </div>
+    </Card>
   );
 }
