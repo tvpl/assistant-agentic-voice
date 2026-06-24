@@ -256,6 +256,24 @@ async def audio_devices() -> dict[str, Any]:
     return list_devices()
 
 
+class TranscriptIngest(BaseModel):
+    speaker: str = "Participantes"
+    text: str
+    is_final: bool = True
+
+
+@app.post("/api/transcript/ingest")
+async def transcript_ingest(body: TranscriptIngest) -> dict[str, Any]:
+    """Injeta transcrição vinda de uma fonte externa de áudio/STT.
+
+    Ponto de integração para o serviço de *app-hosted media* do bot do Teams (ou
+    qualquer STT externo): ele transcreve o áudio dos participantes e posta aqui,
+    alimentando o mesmo pipeline da captura local. Ver docs/teams_media.md.
+    """
+    await app.state.engine.on_transcription(body.speaker, body.text, body.is_final)
+    return {"ok": True}
+
+
 @app.post("/api/audio/test-output")
 async def audio_test_output() -> dict[str, Any]:
     """Toca um tom curto no dispositivo de saída de voz configurado."""

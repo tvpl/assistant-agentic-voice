@@ -94,3 +94,15 @@ def test_audio_devices_endpoints(client):
     assert client.get("/api/audio/devices").status_code == 200
     body = client.post("/api/audio/test-output").json()
     assert "ok" in body  # dry-run em headless: ok=False sem hardware
+
+
+def test_transcript_ingest_feeds_pipeline(client):
+    """O hook de mídia externa (Teams app-hosted) injeta no mesmo pipeline."""
+    before = client.get("/api/health").json()["segments"]
+    r = client.post(
+        "/api/transcript/ingest",
+        json={"speaker": "Participantes", "text": "olá do serviço de mídia", "is_final": True},
+    )
+    assert r.status_code == 200 and r.json()["ok"] is True
+    after = client.get("/api/health").json()["segments"]
+    assert after == before + 1
