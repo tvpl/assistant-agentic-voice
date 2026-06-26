@@ -7,7 +7,12 @@ nível de participação são configurados por um **template** (`personas/defaul
 
 Sem depender de plataforma paga: a captura é do **áudio do seu sistema** + microfone, a
 transcrição é **local e grátis** (`faster-whisper`), e o raciocínio usa **um único modelo** —
-**Anthropic (Claude)** ou **OpenAI (GPT)**, agnóstico via configuração.
+**Anthropic (Claude)**, **OpenAI (GPT)** ou **qualquer endpoint OpenAI-compatible**
+(Ollama, LM Studio, vLLM, proxy), agnóstico via configuração.
+
+> ⚙️ **Tudo se configura pela tela "Configurações" do painel** (provedor/URL/chave/modelo,
+> dispositivos de áudio, voz, conector de reunião) — aplicado **ao vivo, sem reiniciar**. O
+> `.env` é apenas *bootstrap* opcional. E dá para rodar **tudo com um comando** (veja abaixo).
 
 > **Como funciona sem plataforma:** capturamos o que sai pela saída de som do seu computador
 > (loopback) + seu microfone. Como isso é só o áudio que já toca no PC, funciona em **qualquer**
@@ -33,10 +38,10 @@ transcrição é **local e grátis** (`faster-whisper`), e o raciocínio usa **u
 |---|---|
 | Backend | Python 3.11, FastAPI, WebSocket |
 | Transcrição | faster-whisper (local, grátis) |
-| Modelo de IA | Claude **ou** GPT (abstração de provedor) |
+| Modelo de IA | Claude, GPT **ou** OpenAI-compatible (abstração de provedor, URL custom) |
 | Memória | SQLite (+ vetorial na Fase 2) |
 | Voz (saída) | Piper TTS (Fase 3) |
-| Painel | React + TypeScript + Vite + Tailwind |
+| Painel | React + TS + Vite + Tailwind (tema claro/escuro, i18n PT/EN/ES, recharts) |
 
 ## Estrutura do projeto
 
@@ -83,7 +88,51 @@ Detalhe completo (funções-chave, fluxo de dados, receitas de mudança) no **[`
 - Para voz na reunião (Fase 3): um **cabo de áudio virtual**
   (Windows: VB-Cable · macOS: BlackHole · Linux: PulseAudio null-sink)
 
-## Como rodar (local)
+## Como rodar
+
+### Opção A — App local de **um comando** (recomendado)
+
+O backend serve o painel já buildado; um único processo/porta sobe tudo e abre o navegador.
+
+```bash
+# Linux/macOS
+./scripts/run.sh
+# Windows
+scripts\run.bat
+```
+
+O script builda o painel (`frontend/dist`) se necessário, instala o backend e inicia o
+`meeting-agent` (abre o navegador automaticamente; use `--no-browser`/`--port` se quiser).
+Equivalente manual: `cd frontend && npm install && npm run build` → `cd ../backend &&
+pip install -e ".[dev]" && meeting-agent`. **Toda a configuração** (provedor, chaves, URL,
+dispositivos, voz, conector) é feita depois na aba **Configurações** do painel.
+
+### Cliente vs. Backoffice
+
+- O **backend Python é o "cliente"**: ele captura o áudio, transcreve e fala — por isso **roda
+  na máquina que está na reunião**. O painel React é a interface de controle.
+- O painel tem um seletor de papel no topo: **Cliente** (participa: mostra captura/voz/modo) e
+  **Backoffice/Monitor** (só acompanha transcrição/insights/dashboard, podendo apontar para um
+  **agente remoto** via "URL do backend" na aba Configurações).
+
+### Tema, idioma e gráficos
+
+No topo do painel: alterne **tema claro/escuro** (sol/lua) e **idioma** (PT/EN/ES) —
+ambos persistem no navegador. O **Dashboard** usa gráficos interativos (recharts).
+
+### Empacotar como binário (opcional)
+
+Para distribuir sem exigir Python/Node instalados, gere um binário com PyInstaller
+**no SO alvo**:
+
+```bash
+./backend/packaging/build.sh        # Linux/macOS  (Windows: backend\packaging\build.bat)
+# → backend/dist/meeting-agent/
+```
+
+Detalhes e limitações (extras de áudio/voz) em `backend/packaging/meeting_agent.spec`.
+
+### Opção B — Backend + painel separados (dev)
 
 ### 1) Backend
 ```bash
@@ -116,10 +165,12 @@ docker compose up --build      # painel em http://localhost:8080
 
 ## Configurar a IA (persona)
 
-Edite `backend/personas/default.yaml` para definir **nome, tom, valores, especialidades,
-opiniões, limites**, intervalo de resumo, gatilhos de auto-intervenção e o **provedor/modelo**.
-Para usar OpenAI em vez de Claude, basta `model.provider: openai` e `model.name: gpt-4o`
-(ou definir `LLM_PROVIDER`/`LLM_MODEL` no `.env`).
+**Provedor, modelo, URL e chave** mudam na aba **Configurações** do painel (aplicado ao vivo).
+Escolha entre **Anthropic**, **OpenAI** ou **OpenAI Compatible** (informe a **Base URL**, ex.:
+`http://localhost:11434/v1` para Ollama). Use **"Salvar e testar conexão"** para validar.
+
+Personalidade e comportamento (tom, valores, especialidades, intervalo de resumo, gatilhos de
+auto-intervenção) ficam em `backend/personas/default.yaml`.
 
 ## Modos de operação
 
@@ -137,14 +188,31 @@ recupera contexto relevante para enriquecer respostas. Com o extra `memory` inst
 Para dar conhecimento próprio à IA, liste arquivos (PDF/MD/TXT) em `knowledge_base.paths` no
 `personas/default.yaml` — eles são ingeridos na inicialização.
 
+## Conector de reunião (Teams e outras plataformas)
+
+Na aba **Configurações → Reunião**, escolha como a IA entra e ouve:
+
+- **Loopback + cabo virtual** (recomendado): captura o áudio do sistema + microfone e fala por
+  um cabo virtual. Funciona no **Teams** e em qualquer plataforma, sem custo. Selecione os
+  dispositivos de entrada/saída nos dropdowns; o backend roda na máquina da reunião.
+- **Bot oficial do Teams (Azure)**: entra/sai da call via Microsoft Graph com credenciais do
+  Azure (tenant/client id/secret). Entra de fato no plano de controle; a **transcrição ao vivo
+  do áudio dos participantes** exige *app-hosted media* (infra de mídia .NET) — sem ela o
+  conector degrada com aviso. O serviço de mídia injeta transcrições em
+  `POST /api/transcript/ingest` (mesmo pipeline da captura local). Arquitetura e passo a passo
+  em [`backend/docs/teams_media.md`](backend/docs/teams_media.md). Para áudio ao vivo sem infra
+  extra, use o **Loopback**.
+
 ## Voz na reunião (Fase 3) — só com autorização
 
 1. Instale o extra: `pip install -e ".[voice]"` e baixe uma voz Piper (.onnx) para
    `backend/models/piper/` (ex.: `pt_BR-faber-medium` em
-   [piper-voices](https://huggingface.co/rhasspy/piper-voices)); aponte `TTS_MODEL_PATH`.
+   [piper-voices](https://huggingface.co/rhasspy/piper-voices)); aponte o caminho na aba
+   **Configurações → Voz**.
 2. Instale um **cabo de áudio virtual** e selecione-o como **microfone** na reunião:
    Windows → VB-Cable · macOS → BlackHole · Linux → `pactl load-module module-null-sink`.
-   Aponte `TTS_OUTPUT_DEVICE` para esse cabo.
+   Selecione esse cabo como **dispositivo de saída** em Configurações → Voz e use **"Salvar e
+   testar áudio"** para confirmar.
 3. No painel (modo *Participante*/*Auto*): clique em **Propor resposta/pergunta/comentário** →
    a IA redige a fala → você **revisa/edita** → **Autorizar e falar**. Sem modelo/dispositivo,
    a fala é gravada como WAV em `backend/data/` (dry-run), útil para testar.
@@ -200,10 +268,13 @@ O sistema foi endurecido para uso real:
 - **UX:** transcrição **virtualizada** com busca, **ata in-app** (modal), tema
   escuro com foco/contraste acessíveis e persistência de sessão.
 
-> **Itens deixados para uma leva futura** (grandes ou de baixo valor agora):
-> i18n PT/EN/ES, tema claro (requer refatorar tokens de cor), migrações Alembic,
-> re-ranking por cross-encoder, agenda/pacing/templates de reunião e E2E
-> (Playwright). Ver `roadmap` abaixo.
+> **Já entregues nesta fase:** i18n PT/EN/ES, tema claro/escuro, gráficos do dashboard
+> (recharts), E2E (Playwright), empacotamento em binário (PyInstaller) e conector de Teams
+> (loopback + bot Azure).
+>
+> **Itens deixados para uma leva futura:** migrações Alembic, re-ranking por cross-encoder,
+> agenda/pacing/templates de reunião e o serviço de *app-hosted media* .NET para áudio ao
+> vivo do bot do Teams (ver `backend/docs/teams_media.md`).
 
 ## Roadmap
 

@@ -67,6 +67,22 @@ class MeetingEngine:
             self._llm = build_provider(self.persona, self.settings)
         return self._llm
 
+    def rebuild_provider(
+        self, persona: Persona | None = None, settings: Settings | None = None
+    ) -> None:
+        """Aplica nova config ao vivo: o LLM/TTS são reconstruídos sob demanda.
+
+        Não instancia o provedor aqui (pode faltar API key) — apenas zera o cache
+        para que o próximo uso o recrie já com a configuração atualizada.
+        """
+        if persona is not None:
+            self.persona = persona
+            self.system = build_system_prompt(persona)
+        if settings is not None:
+            self.settings = settings
+        self._llm = None
+        self._tts = None
+
     def usage_metrics(self) -> dict[str, Any]:
         """Métricas de uso do LLM (tokens/latência). Zeradas se ainda não usado."""
         if self._llm is None:

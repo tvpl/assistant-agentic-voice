@@ -22,9 +22,16 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     openai_api_key: str | None = None
 
-    # Sobrescritas opcionais da persona.
-    llm_provider: str | None = None
+    # Sobrescritas opcionais da persona (a tela de config grava aqui).
+    llm_provider: str | None = None   # anthropic | openai | openai_compatible
     llm_model: str | None = None
+    llm_base_url: str | None = None   # URL custom (OpenAI Compatible / proxy / self-host)
+    llm_temperature: float | None = None
+    llm_max_tokens: int | None = None
+
+    # URLs base por provedor (bootstrap via .env; a tela de config usa llm_base_url).
+    openai_base_url: str | None = None
+    anthropic_base_url: str | None = None
 
     # Resiliência das chamadas de LLM.
     llm_timeout_s: float = 60.0       # timeout por chamada de inferência
@@ -50,6 +57,20 @@ class Settings(BaseSettings):
     whisper_compute_type: str = "int8"
     whisper_beam_size: int = 1          # 1 = rápido; 5 = mais preciso
     whisper_language: str | None = None  # None = detecção automática
+
+    # Dispositivos de áudio (None = padrão do sistema). Nomes do `soundcard`.
+    audio_input_device: str | None = None     # microfone ("Você")
+    audio_loopback_device: str | None = None   # saída do sistema ("Participantes")
+
+    # Conector de reunião: como a IA entra/ouve/fala.
+    #   loopback  -> captura o áudio do sistema + cabo virtual (qualquer plataforma)
+    #   teams_bot -> bot oficial do Teams via Microsoft Graph (requer Azure)
+    meeting_connector: str = "loopback"
+    teams_tenant_id: str | None = None
+    teams_client_id: str | None = None
+    teams_client_secret: str | None = None
+    teams_bot_endpoint: str | None = None
+    teams_default_meeting_url: str | None = None
 
     # Servidor
     host: str = "0.0.0.0"
@@ -92,10 +113,11 @@ class Behavior(BaseModel):
 
 
 class ModelConfig(BaseModel):
-    provider: Literal["anthropic", "openai"] = "anthropic"
+    provider: Literal["anthropic", "openai", "openai_compatible"] = "anthropic"
     name: str = "claude-opus-4-8"
     temperature: float = 0.4
     max_tokens: int = 1500
+    base_url: str | None = None  # endpoint custom (OpenAI Compatible / proxy / self-host)
 
 
 class Persona(BaseModel):
@@ -117,11 +139,25 @@ def load_persona(settings: Settings) -> Persona:
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     persona = Persona(**raw)
 
-    # Sobrescritas via .env têm prioridade.
+    # Sobrescritas via .env / tela de config têm prioridade sobre o YAML.
+    m = persona.model
     if settings.llm_provider:
-        persona.model.provider = settings.llm_provider  # type: ignore[assignment]
+        m.provider = settings.llm_provider  # type: ignore[assignment]
     if settings.llm_model:
-        persona.model.name = settings.llm_model
+        m.name = settings.llm_model
+    if settings.llm_temperature is not None:
+        m.temperature = settings.llm_temperature
+    if settings.llm_max_tokens is not None:
+        m.max_tokens = settings.llm_max_tokens
+    # base_url: valor unificado (tela de config) vence; senão, default por provedor.
+    base = settings.llm_base_url
+    if not base:
+        if m.provider in ("openai", "openai_compatible"):
+            base = settings.openai_base_url
+        elif m.provider == "anthropic":
+            base = settings.anthropic_base_url
+    if base:
+        m.base_url = base
     return persona
 
 

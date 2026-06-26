@@ -11,13 +11,22 @@ from .base import LLMProvider, LLMResponse, Message, ToolCall, ToolSpec, Usage
 class OpenAIProvider(LLMProvider):
     def __init__(self, persona: Persona, settings: Settings) -> None:
         super().__init__(persona, settings)
-        if not settings.openai_api_key:
-            raise RuntimeError(
-                "OPENAI_API_KEY não configurada. Defina no .env ou use LLM_PROVIDER=anthropic."
-            )
+        base_url = persona.model.base_url or settings.openai_base_url or None
+        compatible = persona.model.provider == "openai_compatible"
+        key = settings.openai_api_key
+        if not key:
+            if compatible:
+                # Servidores OpenAI-compatible locais (Ollama/LM Studio/vLLM) costumam
+                # ignorar a chave; usamos um placeholder para o SDK não reclamar.
+                key = "sk-no-key-required"
+            else:
+                raise RuntimeError(
+                    "OPENAI_API_KEY não configurada. Defina na tela de configuração "
+                    "(ou .env) ou troque o provedor."
+                )
         from openai import AsyncOpenAI
 
-        self._client = AsyncOpenAI(api_key=settings.openai_api_key)
+        self._client = AsyncOpenAI(api_key=key, base_url=base_url)
 
     async def _complete_once(
         self,

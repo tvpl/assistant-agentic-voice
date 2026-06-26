@@ -44,11 +44,10 @@ def test_estimate_cost_opus():
 
 # --- auth por API key (integração) ------------------------------------------
 def test_rest_requires_api_key(monkeypatch):
-    monkeypatch.setattr(
-        main_mod,
-        "get_settings",
-        lambda: Settings(_env_file=None, api_key="secret", ephemeral=True),  # type: ignore[call-arg]
-    )
+    # A config em runtime (lifespan) lê o ambiente; a auth passa a valer a partir
+    # de app.state.settings, populado no startup.
+    monkeypatch.setenv("API_KEY", "secret")
+    monkeypatch.setenv("EPHEMERAL", "true")
     with TestClient(main_mod.app) as c:
         assert c.get("/api/health").status_code == 401
         ok = c.get("/api/health", headers={"X-API-Key": "secret"})

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Gauge, GraduationCap, Smile } from "lucide-react";
 import { useStore } from "../store";
 import { Card } from "./ui";
@@ -10,17 +11,18 @@ const CLIMA_COLOR: Record<string, string> = {
 };
 
 export function SentimentBar() {
+  const { t } = useTranslation();
   const sentiment = useStore((s) => s.sentiment);
   const history = useStore((s) => s.sentimentHistory);
   if (!sentiment) return null;
   const pct = Math.round((sentiment.score ?? 0.5) * 100);
   const clima = (sentiment.clima ?? "neutro").toLowerCase();
   return (
-    <Card icon={<Smile size={14} />} title="Clima · Sentimento">
+    <Card icon={<Smile size={14} />} title={t("panels.climate")}>
       <div className="flex items-center gap-2">
         <span className={`h-3 w-3 rounded-full ${CLIMA_COLOR[clima] ?? "bg-gray-400"}`} />
         <span className="text-sm capitalize">{clima}</span>
-        <span className="ml-auto text-xs text-gray-400">{pct}% positivo</span>
+        <span className="ml-auto text-xs text-gray-400">{t("panels.positive", { pct })}</span>
       </div>
       <div
         className="mt-2 h-2 w-full overflow-hidden rounded bg-gray-800"
@@ -63,11 +65,12 @@ export function SentimentBar() {
 }
 
 export function ScorePanel() {
+  const { t } = useTranslation();
   const score = useStore((s) => s.score);
   if (!score) return null;
   const dims = Object.entries(score.dimensoes ?? {});
   return (
-    <Card icon={<Gauge size={14} />} title="Score da reunião">
+    <Card icon={<Gauge size={14} />} title={t("panels.scoreTitle")}>
       <div className="flex items-baseline gap-2">
         <span className="text-3xl font-bold text-sky-300">{score.nota_geral ?? "—"}</span>
         <span className="text-sm text-gray-400">/ 100</span>
@@ -94,7 +97,7 @@ export function ScorePanel() {
       </div>
       {score.melhorias && score.melhorias.length > 0 && (
         <div className="mt-2">
-          <p className="text-xs text-gray-400">Como melhorar</p>
+          <p className="text-xs text-gray-400">{t("panels.howToImprove")}</p>
           <ul className="list-disc pl-4 text-sm text-gray-200">
             {score.melhorias.map((m, i) => (
               <li key={i}>{m}</li>
@@ -107,25 +110,26 @@ export function ScorePanel() {
 }
 
 export function CoachingPanel() {
+  const { t } = useTranslation();
   const coaching = useStore((s) => s.coaching);
   if (!coaching) return null;
   const a = coaching.apresentacao ?? {};
   return (
-    <Card icon={<GraduationCap size={14} />} title="Coaching · Participação">
+    <Card icon={<GraduationCap size={14} />} title={t("panels.coachingTitle")}>
       <div className="space-y-1 text-sm">
         {a.ritmo && (
           <p>
-            <span className="text-gray-400">Ritmo:</span> {a.ritmo}
+            <span className="text-gray-400">{t("panels.rhythm")}:</span> {a.ritmo}
           </p>
         )}
         {a.clareza && (
           <p>
-            <span className="text-gray-400">Clareza:</span> {a.clareza}
+            <span className="text-gray-400">{t("panels.clarity")}:</span> {a.clareza}
           </p>
         )}
         {a.pontos_fortes && a.pontos_fortes.length > 0 && (
           <div>
-            <p className="text-xs text-emerald-400">Pontos fortes</p>
+            <p className="text-xs text-emerald-400">{t("panels.strengths")}</p>
             <ul className="list-disc pl-4">
               {a.pontos_fortes.map((p, i) => (
                 <li key={i}>{p}</li>
@@ -135,7 +139,7 @@ export function CoachingPanel() {
         )}
         {a.a_melhorar && a.a_melhorar.length > 0 && (
           <div>
-            <p className="text-xs text-amber-400">A melhorar</p>
+            <p className="text-xs text-amber-400">{t("panels.toImprove")}</p>
             <ul className="list-disc pl-4">
               {a.a_melhorar.map((p, i) => (
                 <li key={i}>{p}</li>
@@ -145,7 +149,7 @@ export function CoachingPanel() {
         )}
         {coaching.participantes && coaching.participantes.length > 0 && (
           <div>
-            <p className="text-xs text-gray-400">Participantes</p>
+            <p className="text-xs text-gray-400">{t("panels.participants")}</p>
             <ul className="space-y-0.5">
               {coaching.participantes.map((p, i) => (
                 <li key={i}>

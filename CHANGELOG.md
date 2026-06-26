@@ -3,6 +3,29 @@
 Todas as mudanças relevantes deste projeto. Formato inspirado em
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [Não lançado] — config em runtime, OpenAI-compatible, voz/Teams, UI e app local
+
+Branch `claude/system-issues-architecture-ctmcm2`. Backend: 91 testes + `ruff`.
+Frontend: 20 testes + `eslint` + build + E2E (Playwright). Tudo via CI.
+
+### Adicionado
+- **Configuração em runtime** (`config_store.py`): JSON sobreposto ao `.env`, aplicado
+  **sem reiniciar**; `GET/POST /api/config` (segredos mascarados) e `POST /api/config/test-llm`.
+  Tela **Configurações** no painel.
+- **OpenAI Compatible**: provedor com `base_url` custom (Ollama/LM Studio/vLLM/proxy);
+  `base_url` também para Anthropic/OpenAI.
+- **Conector de reunião plugável** (`app/meeting/`): `LoopbackConnector` (áudio do sistema +
+  cabo virtual) e `TeamsBotConnector` (Graph join/leave, degrada sem infra). Comandos
+  `join_meeting`/`leave_meeting`; evento `connector_status`.
+- **Áudio**: `GET /api/audio/devices`, seleção de mic/loopback, `POST /api/audio/test-output`.
+- **App local de um comando**: backend serve `frontend/dist`; CLI `meeting-agent`;
+  `scripts/run.sh|bat`. Empacotamento **PyInstaller** (`backend/packaging/`).
+- **Frontend**: papéis **client/backoffice** + URL de backend configurável; **tema claro/escuro**;
+  **i18n PT/EN/ES**; **Markdown** (chat/ata/resumos); **gráficos recharts** no dashboard;
+  primitivos de UI (`Input/Select/Textarea/Toggle/Modal`); code-split das telas pesadas.
+- **Teams app-hosted media**: hook `POST /api/transcript/ingest` + `backend/docs/teams_media.md`.
+- **E2E Playwright** (`e2e/`) + job de CI.
+
 ## [Não lançado] — evolução de sistema, mecânica e UI (Levas 0–6)
 
 Branch `claude/system-mechanics-ui-review-urb1yx`. Eleva o projeto de PoC a um

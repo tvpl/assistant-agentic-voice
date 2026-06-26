@@ -1,10 +1,13 @@
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Search, Send } from "lucide-react";
 import { Virtuoso } from "react-virtuoso";
 import { useStore } from "../store";
+import { Button, Input, Select } from "./ui";
 
 /** Transcrição ao vivo (virtualizada) + busca + entrada manual. */
 export function Transcript({ send }: { send: (m: Record<string, unknown>) => void }) {
+  const { t } = useTranslation();
   const transcript = useStore((s) => s.transcript);
   const partial = useStore((s) => s.partial);
   const [text, setText] = useState("");
@@ -29,26 +32,24 @@ export function Transcript({ send }: { send: (m: Record<string, unknown>) => voi
     <div className="flex h-full flex-col">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-400">
-          Conversa em tempo real
+          {t("transcript.title")}
         </h2>
-        <div className="flex items-center gap-1 rounded bg-gray-800 px-2">
+        <div className="flex items-center gap-1 rounded-lg border border-border bg-black/30 px-2">
           <Search size={13} className="text-gray-500" />
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Buscar…"
-            aria-label="Buscar na transcrição"
+            placeholder={t("transcript.search")}
+            aria-label={t("transcript.search")}
             className="w-24 bg-transparent py-1 text-xs outline-none focus-visible:ring-0"
           />
         </div>
       </div>
 
-      <div className="flex-1 overflow-hidden rounded-lg bg-black/30">
+      <div className="flex-1 overflow-hidden rounded-xl border border-border bg-black/30">
         {filtered.length === 0 ? (
           <p className="p-3 text-sm text-gray-400">
-            {transcript.length === 0
-              ? "Sem fala ainda. Inicie a captura ou digite abaixo para simular."
-              : "Nenhum resultado para a busca."}
+            {transcript.length === 0 ? t("transcript.emptyNone") : t("transcript.emptySearch")}
           </p>
         ) : (
           <Virtuoso
@@ -90,30 +91,26 @@ export function Transcript({ send }: { send: (m: Record<string, unknown>) => voi
       )}
 
       <div className="mt-2 flex gap-2">
-        <select
+        <Select
           value={speaker}
           onChange={(e) => setSpeaker(e.target.value)}
           aria-label="Falante"
-          className="rounded bg-gray-800 px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+          className="w-auto"
         >
           <option>Participantes</option>
           <option>Você</option>
-        </select>
-        <input
+        </Select>
+        <Input
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && submit()}
-          placeholder="Digite uma fala para simular…"
-          aria-label="Simular uma fala"
-          className="flex-1 rounded bg-gray-800 px-3 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+          placeholder={t("transcript.simulate")}
+          aria-label={t("transcript.simulate")}
+          className="flex-1"
         />
-        <button
-          onClick={submit}
-          aria-label="Enviar fala"
-          className="inline-flex items-center gap-1 rounded bg-sky-700 px-3 text-sm hover:bg-sky-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-        >
-          <Send size={15} /> Enviar
-        </button>
+        <Button variant="primary" icon={<Send size={15} />} onClick={submit} aria-label={t("transcript.send")}>
+          {t("transcript.send")}
+        </Button>
       </div>
     </div>
   );

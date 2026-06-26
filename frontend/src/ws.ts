@@ -3,9 +3,20 @@ import { useStore } from "./store";
 import type { ServerEvent } from "./types";
 
 function wsUrl(): string {
-  const proto = location.protocol === "https:" ? "wss" : "ws";
   const key = useStore.getState().apiKey;
   const q = key ? `?key=${encodeURIComponent(key)}` : "";
+  const backend = useStore.getState().backendUrl;
+  if (backend) {
+    // URL absoluta do backend (modo backoffice): deriva ws/wss + host.
+    try {
+      const u = new URL(backend);
+      const proto = u.protocol === "https:" ? "wss" : "ws";
+      return `${proto}://${u.host}/ws${q}`;
+    } catch {
+      // cai no comportamento de mesma origem se a URL for inválida
+    }
+  }
+  const proto = location.protocol === "https:" ? "wss" : "ws";
   return `${proto}://${location.host}/ws${q}`;
 }
 
@@ -19,6 +30,9 @@ export function useMeetingSocket() {
   const queue = useRef<string[]>([]);
   const seq = useRef(0);
   const setConnStatus = useStore((s) => s.setConnStatus);
+  // Reconecta quando o destino (backend remoto) ou a chave mudam.
+  const backendUrl = useStore((s) => s.backendUrl);
+  const apiKey = useStore((s) => s.apiKey);
 
   useEffect(() => {
     let alive = true;
@@ -74,7 +88,7 @@ export function useMeetingSocket() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       ref.current?.close();
     };
-  }, [setConnStatus]);
+  }, [setConnStatus, backendUrl, apiKey]);
 
   /** Envia um comando; anexa um id de correlação e enfileira se offline. */
   const send = (msg: Record<string, unknown>) => {

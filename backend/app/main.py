@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import sys
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from datetime import datetime
 from typing import Any
 
@@ -13,7 +16,15 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel
 
 from .agent.engine import MeetingEngine
-from .config import get_persona, get_settings
+from .config import BACKEND_DIR, Settings, get_settings, load_persona
+from .config_store import (
+    ConfigPatch,
+    build_runtime_settings,
+    load_overrides,
+    merge_overrides,
+    public_config,
+    write_overrides,
+)
 from .logging_config import get_logger, setup_logging
 from .memory.store import MemoryStore
 from .modes import AIState, Mode
@@ -51,9 +62,10 @@ manager = ConnectionManager()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    settings = get_settings()
+    settings = build_runtime_settings()
     setup_logging(settings.log_level)
-    persona = get_persona()
+    persona = load_persona(settings)
+    app.state.config_overrides = load_overrides(settings.data_dir)
     logger.info(
         "Iniciando AI Meeting Agent — persona=%s provider=%s model=%s",
         persona.name,
@@ -124,7 +136,12 @@ app.add_middleware(
 async def api_key_middleware(request: Request, call_next):
     """Auth opcional do REST: se `api_key` estiver definida, exige X-API-Key
     (header) ou `?key=` (query, p/ downloads). Não afeta o WebSocket."""
-    key = get_settings().api_key
+    # Auth só protege a API; o shell estático da UI carrega sem chave (e então
+    # usa a chave configurada para chamar /api).
+    if not request.url.path.startswith("/api"):
+        return await call_next(request)
+    state_settings = getattr(request.app.state, "settings", None)
+    key = state_settings.api_key if state_settings else get_settings().api_key
     if key:
         provided = request.headers.get("x-api-key") or request.query_params.get("key")
         if provided != key:
@@ -136,16 +153,21 @@ async def api_key_middleware(request: Request, call_next):
 
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
-    persona = get_persona()
+    persona = app.state.persona
+    settings = app.state.settings
     engine = app.state.engine
+    connector = app.state.capture
+    capturing = bool(connector.status().get("active")) if connector else False
     return {
         "status": "ok",
         "ai_name": persona.name,
         "provider": persona.model.provider,
         "model": persona.model.name,
+        "base_url": persona.model.base_url or None,
+        "connector": settings.meeting_connector,
         "mode": engine.mode.value,
         "state": engine.state.value,
-        "capturing": app.state.capture is not None,
+        "capturing": capturing,
         "segments": len(engine.transcript),
         "meeting_id": engine.meeting_id,
         "usage": engine.usage_metrics(),
@@ -167,7 +189,103 @@ async def metrics() -> dict[str, Any]:
 
 @app.get("/api/persona")
 async def persona_info() -> dict[str, Any]:
-    return get_persona().model_dump()
+    return app.state.persona.model_dump()
+
+
+# --- configuração em runtime ------------------------------------------------
+@app.get("/api/config")
+async def get_config() -> dict[str, Any]:
+    """Config editável atual (segredos mascarados)."""
+    return public_config(app.state.settings, app.state.persona)
+
+
+@app.post("/api/config")
+async def update_config(patch: ConfigPatch) -> dict[str, Any]:
+    """Valida, persiste e aplica a nova config ao vivo (sem reiniciar)."""
+    settings: Settings = app.state.settings
+    overrides = merge_overrides(app.state.config_overrides, patch.to_overrides())
+    app.state.config_overrides = overrides
+    if not settings.ephemeral:
+        write_overrides(settings.data_dir, overrides)
+
+    new_settings = Settings(**overrides) if overrides else Settings()  # type: ignore[arg-type]
+    new_persona = load_persona(new_settings)
+    app.state.settings = new_settings
+    app.state.persona = new_persona
+    app.state.engine.rebuild_provider(new_persona, new_settings)
+    logger.info(
+        "Config atualizada — provider=%s model=%s connector=%s",
+        new_persona.model.provider,
+        new_persona.model.name,
+        new_settings.meeting_connector,
+    )
+    return {"ok": True, "config": public_config(new_settings, new_persona)}
+
+
+@app.post("/api/config/test-llm")
+async def test_llm() -> dict[str, Any]:
+    """Faz uma chamada curta ao provedor atual para validar URL/chave/modelo."""
+    from .llm import build_provider
+    from .llm.base import Message
+
+    persona = app.state.persona
+    settings: Settings = app.state.settings
+    try:
+        provider = build_provider(persona, settings)
+        resp = await provider.complete(
+            "Você é um verificador de conexão. Responda apenas: ok",
+            [Message(role="user", content="responda 'ok'")],
+        )
+        return {
+            "ok": True,
+            "provider": persona.model.provider,
+            "model": persona.model.name,
+            "sample": (resp.text or "").strip()[:80],
+        }
+    except Exception as exc:  # noqa: BLE001 — devolve o erro para a UI
+        logger.warning("Teste de LLM falhou: %s", exc)
+        return {"ok": False, "error": str(exc)}
+
+
+# --- dispositivos de áudio --------------------------------------------------
+@app.get("/api/audio/devices")
+async def audio_devices() -> dict[str, Any]:
+    """Lista dispositivos de entrada/saída para a tela de configuração."""
+    from .audio.devices import list_devices
+
+    return list_devices()
+
+
+class TranscriptIngest(BaseModel):
+    speaker: str = "Participantes"
+    text: str
+    is_final: bool = True
+
+
+@app.post("/api/transcript/ingest")
+async def transcript_ingest(body: TranscriptIngest) -> dict[str, Any]:
+    """Injeta transcrição vinda de uma fonte externa de áudio/STT.
+
+    Ponto de integração para o serviço de *app-hosted media* do bot do Teams (ou
+    qualquer STT externo): ele transcreve o áudio dos participantes e posta aqui,
+    alimentando o mesmo pipeline da captura local. Ver docs/teams_media.md.
+    """
+    await app.state.engine.on_transcription(body.speaker, body.text, body.is_final)
+    return {"ok": True}
+
+
+@app.post("/api/audio/test-output")
+async def audio_test_output() -> dict[str, Any]:
+    """Toca um tom curto no dispositivo de saída de voz configurado."""
+    device = app.state.settings.tts_output_device or None
+    try:
+        from .audio.devices import play_test_tone
+
+        await asyncio.get_running_loop().run_in_executor(None, play_test_tone, device)
+        return {"ok": True, "device": device}
+    except Exception as exc:  # noqa: BLE001
+        logger.info("Teste de saída de áudio indisponível: %s", exc)
+        return {"ok": False, "device": device, "error": str(exc)}
 
 
 def _render_ata_markdown(meeting: dict[str, Any], final: dict[str, Any] | None,
@@ -416,8 +534,12 @@ async def handle_command(engine: MeetingEngine, msg: dict[str, Any]) -> None:
     elif cmd == "cancel_speech":
         await engine.cancel_speech()
     elif cmd == "start_capture":
-        await start_capture(engine)
+        await start_capture(engine, msg.get("meeting_url"))
     elif cmd == "stop_capture":
+        await stop_capture()
+    elif cmd == "join_meeting":
+        await start_capture(engine, msg.get("url") or msg.get("meeting_url"))
+    elif cmd == "leave_meeting":
         await stop_capture()
     elif cmd == "save_note":
         app.state.memory.save_note(
@@ -426,36 +548,48 @@ async def handle_command(engine: MeetingEngine, msg: dict[str, Any]) -> None:
         await manager.broadcast({"type": "saved", "kind": msg.get("kind", "insight")})
 
 
-async def start_capture(engine: MeetingEngine) -> None:
-    """Inicia a captura de áudio ao vivo (somente em máquina com áudio)."""
+def _capture_error_hint(exc: Exception) -> str:
+    """Mensagem de erro de captura mais útil (lib ausente vs device inválido)."""
+    msg = str(exc)
+    if isinstance(exc, ModuleNotFoundError) or "soundcard" in msg or "sounddevice" in msg:
+        return (
+            "Captura indisponível: dependências de áudio ausentes. Instale o extra "
+            "na máquina da reunião: pip install -e \".[audio]\"."
+        )
+    if "device" in msg.lower():
+        return f"Dispositivo de áudio inválido: {exc}. Reveja a seleção na tela de configuração."
+    return f"Captura de áudio indisponível: {exc}"
+
+
+async def start_capture(engine: MeetingEngine, meeting_url: str | None = None) -> None:
+    """Inicia o conector de reunião configurado (loopback ou bot do Teams)."""
     if app.state.capture is not None:
         return
-    try:
-        from .audio.capture import AudioCapture
-        from .stt.whisper_stt import WhisperTranscriber
+    from .meeting import build_connector
 
-        transcriber = WhisperTranscriber(app.state.settings)
-        capture = AudioCapture(app.state.settings, transcriber)
-        capture.start()
-        app.state.capture = capture
-        engine._capture = capture  # habilita o gate de eco durante a fala da IA
-        await engine.set_state(AIState.LISTENING)
-        await manager.broadcast({"type": "capture", "active": True})
-        asyncio.create_task(capture.run(engine.on_transcription))
-    except Exception as exc:  # hardware/lib ausentes
+    try:
+        connector = build_connector(app.state.settings, engine)
+        status = await connector.start(meeting_url)
+    except Exception as exc:  # hardware/lib/credenciais ausentes
         app.state.capture = None
         await manager.broadcast({"type": "capture", "active": False})
-        await manager.broadcast(
-            {"type": "error", "message": f"Captura de áudio indisponível: {exc}"}
-        )
+        await manager.broadcast({"type": "error", "message": _capture_error_hint(exc)})
+        return
+    app.state.capture = connector
+    await manager.broadcast({"type": "capture", "active": bool(status.get("active"))})
+    await manager.broadcast({"type": "connector_status", "data": status})
 
 
 async def stop_capture() -> None:
-    if app.state.capture is not None:
-        app.state.capture.stop()
+    connector = app.state.capture
+    if connector is not None:
+        try:
+            status = await connector.stop()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Falha ao parar o conector: %s", exc)
+            status = {"connector": getattr(connector, "name", "?"), "active": False}
         app.state.capture = None
-        app.state.engine._capture = None
-        await app.state.engine.set_state(AIState.IDLE)
+        await manager.broadcast({"type": "connector_status", "data": status})
     await manager.broadcast({"type": "capture", "active": False})
 
 
@@ -509,3 +643,26 @@ async def websocket_endpoint(ws: WebSocket) -> None:
     except Exception:
         logger.exception("Conexão WebSocket encerrada com erro")
         manager.disconnect(ws)
+
+
+# --- App local de um comando: serve o painel React buildado ----------------
+# Quando `frontend/dist` existe, o backend serve a UI em `/` (mesma origem de
+# `/api` e `/ws`) — basta um processo/porta. Em dev, use o Vite (npm run dev).
+def _find_ui_dir() -> Path | None:
+    """Localiza o `frontend/dist`: bundle PyInstaller, env var ou layout do repo."""
+    candidates: list[Path] = []
+    if getattr(sys, "frozen", False):  # binário PyInstaller
+        candidates.append(Path(getattr(sys, "_MEIPASS", ".")) / "frontend" / "dist")
+    env = os.environ.get("MEETING_AGENT_UI_DIR")
+    if env:
+        candidates.append(Path(env))
+    candidates.append(BACKEND_DIR.parent / "frontend" / "dist")
+    return next((c for c in candidates if c.is_dir()), None)
+
+
+_FRONTEND_DIST = _find_ui_dir()
+if _FRONTEND_DIST is not None:
+    from fastapi.staticfiles import StaticFiles
+
+    app.mount("/", StaticFiles(directory=str(_FRONTEND_DIST), html=True), name="ui")
+    logger.info("Servindo o painel estático de %s", _FRONTEND_DIST)

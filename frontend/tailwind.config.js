@@ -1,18 +1,29 @@
 /** @type {import('tailwindcss').Config} */
+// Tokens semânticos via CSS variables (canais RGB) — permitem tema claro/escuro
+// e modificadores de opacidade do Tailwind (ex.: bg-surface/70). Os valores das
+// variáveis ficam em src/index.css (:root = escuro, [data-theme="light"] = claro).
+const c = (v) => `rgb(var(${v}) / <alpha-value>)`;
+
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        // Tokens semânticos do tema escuro (usados pelo design system).
-        bg: "#0b0f17",
-        surface: "#0f1521",
-        panel: "rgba(0,0,0,0.20)",
-        border: "#1f2937", // gray-800
+        bg: c("--c-bg"),
+        surface: c("--c-surface"),
+        panel: c("--c-panel"),
+        border: c("--c-border"),
+        fg: c("--c-fg"),
+        muted: c("--c-muted"),
         brand: {
-          DEFAULT: "#0ea5e9", // sky-500
-          fg: "#7dd3fc", // sky-300
+          DEFAULT: c("--c-brand"),
+          600: c("--c-brand-600"),
+          fg: c("--c-brand-fg"),
         },
+      },
+      boxShadow: {
+        card: "0 1px 2px 0 rgba(0,0,0,0.3)",
+        pop: "0 12px 40px -8px rgba(0,0,0,0.6)",
       },
       keyframes: {
         "fade-in": {

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AlertTriangle, CheckCircle2, X } from "lucide-react";
 import { StatusBar } from "./components/StatusBar";
 import { ModeSelector } from "./components/ModeSelector";
@@ -13,30 +14,50 @@ import {
   Summary,
 } from "./components/Panels";
 import { CoachingPanel, ScorePanel, SentimentBar } from "./components/Analysis";
-import { Dashboard } from "./components/Dashboard";
 import { Chat } from "./components/Chat";
 import { VoicePanel } from "./components/VoicePanel";
 import { ConsentBanner } from "./components/ConsentBanner";
-import { KnowledgePanel } from "./components/KnowledgePanel";
-import { AtaModal } from "./components/AtaModal";
+import { Spinner } from "./components/ui";
 import { useMeetingSocket } from "./ws";
 import { useStore } from "./store";
 import { authFetch } from "./api";
 
-type Tab = "live" | "dashboard" | "kb";
-const TABS: { id: Tab; label: string }[] = [
-  { id: "live", label: "Reunião ao vivo" },
-  { id: "dashboard", label: "Dashboard executivo" },
-  { id: "kb", label: "Conhecimento" },
-];
+// Code-split: telas pesadas (recharts/react-markdown/config) só carregam ao abrir.
+const AtaModal = lazy(() =>
+  import("./components/AtaModal").then((m) => ({ default: m.AtaModal }))
+);
+const SettingsPanel = lazy(() =>
+  import("./components/SettingsPanel").then((m) => ({ default: m.SettingsPanel }))
+);
+const Dashboard = lazy(() =>
+  import("./components/Dashboard").then((m) => ({ default: m.Dashboard }))
+);
+const KnowledgePanel = lazy(() =>
+  import("./components/KnowledgePanel").then((m) => ({ default: m.KnowledgePanel }))
+);
+
+function Loading() {
+  return (
+    <div className="flex items-center justify-center gap-2 p-10 text-sm text-gray-400">
+      <Spinner /> Carregando…
+    </div>
+  );
+}
+
+type Tab = "live" | "dashboard" | "kb" | "settings";
+const TAB_IDS: Tab[] = ["live", "dashboard", "kb", "settings"];
 
 export default function App() {
+  const { t } = useTranslation();
   const { send } = useMeetingSocket();
   const error = useStore((s) => s.error);
   const clearError = useStore((s) => s.clearError);
   const toast = useStore((s) => s.toast);
   const clearToast = useStore((s) => s.clearToast);
   const setMeetingId = useStore((s) => s.setMeetingId);
+  const role = useStore((s) => s.role);
+  const theme = useStore((s) => s.theme);
+  const backoffice = role === "backoffice";
   const [aiName, setAiName] = useState("AI Meeting Agent");
   const [model, setModel] = useState<{ provider: string; model: string } | null>(null);
   const [healthError, setHealthError] = useState(false);
@@ -56,6 +77,11 @@ export default function App() {
   }, [setMeetingId]);
 
   useEffect(loadHealth, [loadHealth]);
+
+  // Aplica o tema (claro/escuro) no elemento raiz.
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
 
   // Auto-dismiss dos avisos.
   useEffect(() => {
@@ -78,13 +104,13 @@ export default function App() {
       {healthError && (
         <div className="flex items-center justify-between gap-4 bg-amber-950 px-5 py-1.5 text-sm text-amber-200">
           <span className="flex items-center gap-2">
-            <AlertTriangle size={14} /> Não foi possível conectar ao servidor.
+            <AlertTriangle size={14} /> {t("app.serverError")}
           </span>
           <button
             onClick={loadHealth}
             className="rounded bg-amber-900 px-2 py-0.5 text-xs hover:bg-amber-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
           >
-            Tentar de novo
+            {t("common.retry")}
           </button>
         </div>
       )}
@@ -94,19 +120,19 @@ export default function App() {
         aria-label="Seções"
         className="flex gap-1 border-b border-gray-800 px-5 pt-2"
       >
-        {TABS.map((t) => (
+        {TAB_IDS.map((id) => (
           <button
-            key={t.id}
+            key={id}
             role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={`rounded-t-lg px-4 py-1.5 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
-              tab === t.id
-                ? "bg-gray-800 text-white"
-                : "text-gray-300 hover:text-white"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`rounded-t-lg px-4 py-1.5 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+              tab === id
+                ? "bg-white/10 text-fg"
+                : "text-gray-300 hover:text-fg"
             }`}
           >
-            {t.label}
+            {t(`tabs.${id}`)}
           </button>
         ))}
       </div>
@@ -134,18 +160,37 @@ export default function App() {
 
       {tab === "dashboard" ? (
         <main className="flex-1 overflow-y-auto">
-          <Dashboard />
+          <Suspense fallback={<Loading />}>
+            <Dashboard />
+          </Suspense>
         </main>
       ) : tab === "kb" ? (
         <main className="flex-1 overflow-y-auto">
-          <KnowledgePanel />
+          <Suspense fallback={<Loading />}>
+            <KnowledgePanel />
+          </Suspense>
+        </main>
+      ) : tab === "settings" ? (
+        <main className="flex-1 overflow-y-auto">
+          <Suspense fallback={<Loading />}>
+            <SettingsPanel send={send} />
+          </Suspense>
         </main>
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-gray-800 px-5 py-2.5">
-            <ModeSelector send={send} />
-            <Controls send={send} onShowAta={() => setAtaOpen(true)} />
-          </div>
+          {/* Controles locais (captura/voz/modo) só fazem sentido no papel "cliente".
+              No backoffice, o painel apenas monitora um agente (remoto). */}
+          {!backoffice && (
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border px-5 py-2.5">
+              <ModeSelector send={send} />
+              <Controls send={send} onShowAta={() => setAtaOpen(true)} />
+            </div>
+          )}
+          {backoffice && (
+            <div className="flex items-center gap-2 border-b border-border bg-purple-500/10 px-5 py-2 text-xs text-purple-200">
+              {t("app.backoffice")}
+            </div>
+          )}
 
           <main className="grid flex-1 grid-cols-1 gap-4 overflow-hidden p-4 md:grid-cols-2 lg:grid-cols-3">
             <section className="flex flex-col overflow-hidden">
@@ -165,7 +210,7 @@ export default function App() {
             </section>
 
             <section className="space-y-4 overflow-y-auto md:col-span-2 lg:col-span-1">
-              <VoicePanel send={send} />
+              {!backoffice && <VoicePanel send={send} />}
               <div className="h-[60vh]">
                 <Chat send={send} />
               </div>
@@ -174,7 +219,11 @@ export default function App() {
         </>
       )}
 
-      {ataOpen && <AtaModal onClose={() => setAtaOpen(false)} />}
+      {ataOpen && (
+        <Suspense fallback={null}>
+          <AtaModal onClose={() => setAtaOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }
